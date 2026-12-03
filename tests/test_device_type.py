@@ -21,7 +21,7 @@ HARNESS = r"""
 #include <cstdio>
 #include <cstdint>
 
-struct WiFiNetwork { uint16_t pdtCat; uint16_t pdtSub; };
+struct DeviceIds { uint16_t pdtCat; uint16_t pdtSub; };
 
 %s
 
@@ -34,7 +34,7 @@ int main()
                  &b[3], &b[4], &b[5], &b[6], &b[7]) == 8)
     {
         uint8_t t[8];
-        WiFiNetwork n = { 0, 0 };
+        DeviceIds n = { 0, 0 };
 
         for (int i = 0; i < 8; i++)
             t[i] = (uint8_t)b[i];

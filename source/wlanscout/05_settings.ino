@@ -446,8 +446,6 @@ void loadSettings()
 
 void saveSettings()
 {
-    FLASH_TIMED("settings (NVS)");
-
     prefs.begin("analyzer", false);
 
     prefs.putBool("fast", fastSweep);

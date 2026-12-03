@@ -182,3 +182,27 @@ def test_mouse_hover_still_opens_the_tooltip(opened):
     opened.page.wait_for_timeout(200)
 
     assert opened.page.locator("#tip").is_visible()
+
+
+def test_tooltip_tabs_big_enough_for_a_finger(phone):
+    # 18 px high before 3.1.17, too little to hit with a finger
+    if not phone.js("matchMedia('(hover: none)').matches"):
+        return
+
+    phone.page.locator("#networkTable tr").first.tap()
+
+    heights = phone.js("""() => [...document.querySelectorAll('#tip .tipTab')]
+        .map(t => t.getBoundingClientRect().height)""")
+
+    assert heights
+    assert min(heights) >= 36
+
+
+def test_tabs_stay_small_with_a_mouse(opened):
+    opened.page.locator("#networkTable tr").first.click()
+
+    heights = opened.js("""() => [...document.querySelectorAll('#tip .tipTab')]
+        .map(t => t.getBoundingClientRect().height)""")
+
+    assert heights
+    assert max(heights) < 30

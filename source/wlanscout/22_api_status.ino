@@ -19,6 +19,13 @@ void sendStatusJSON()
     outStr(",\"mode\":");
     outNum(scanMode);
 
+    // For the page's update check at start: which releases fit, and
+    // whether the page can write one (see /api/system)
+    outStr(",\"boardid\":");
+    outJSON(BOARD_ID);
+    outStr(",\"ota\":");
+    outNum(ENABLE_OTA ? 1 : 0);
+
     // The newest configuration change, see /api/changes
     outStr(",\"cfgseq\":");
     outNum(cfgSeq);

@@ -24,12 +24,13 @@ STUBS = r"""
 
 #define MAX_SIXG_BSS 40
 #define MAX_NETWORKS 4
+#define SIXG_REPORTERS 4
 
 struct WiFiNetwork { bool valid; char ssid[33]; };
 WiFiNetwork networks_[MAX_NETWORKS];
 WiFiNetwork *networks = networks_;
 
-uint32_t millis() { return 0; }
+uint32_t millis() { static uint32_t t; return ++t; }
 uint16_t sixGhzFreq(uint8_t ch) { return 5950 + 5 * ch; }
 std::string macToString(const uint8_t *) { return ""; }
 struct { int printf(const char *, ...) { return 0; } } Serial;
@@ -77,6 +78,25 @@ int main()
             scanf("%d", &i);
             networks[i].valid = false;
         }
+        else if (!strcmp(cmd, "rep"))
+        {
+            // rep LAST_OCTET CHANNEL OPCLASS: another AP announces it
+            int last, ch, oc;
+            uint8_t mac[6] = { 2, 0, 0, 0, 0, 0 };
+
+            scanf("%d %d %d", &last, &ch, &oc);
+            mac[5] = last;
+            noteSixGhz(BSS, oc, 1, 0, false, 0, false, 127, mac, "AP", ch);
+        }
+        else if (!strcmp(cmd, "reps"))
+        {
+            for (int k = 0; k < SIXG_REPORTERS; k++)
+                if (list[0].reps[k].valid)
+                    printf("%d/%d/%d ", list[0].reps[k].bssid[5],
+                           list[0].reps[k].channel,
+                           list[0].reps[k].opClass);
+            printf("latest %d\n", list[0].reps[list[0].latest].bssid[5]);
+        }
         else if (!strcmp(cmd, "dump"))
             printf("'%s'\n", list[0].ssid);
     }
@@ -96,6 +116,7 @@ def six(tmp_path_factory):
     src = sketch_text()
     text = "\n".join([
         STUBS,
+        tshark.cut(src, "struct SixReporter"),
         tshark.cut(src, "struct SixGhzBss"),
         "SixGhzBss *sixGhz = nullptr;",
         tshark.cut(src, "uint32_t crc32ssid("),
@@ -133,3 +154,16 @@ def test_short_ssid_name_dropped_when_it_no_longer_matches(six):
 def test_hidden_reporter_keeps_the_short_ssid_name(six):
     assert six("known 0 Lab report 1 <hidden> %s dump" % crc("Lab")) == \
         ["'Lab'"]
+
+
+def test_every_announcing_ap_kept(six):
+    # The 2.4 and the 5 GHz BSS of one device, the 5 GHz one twice
+    assert six("rep 160 11 134 rep 176 100 133 rep 176 100 133 reps") == \
+        ["160/11/134 176/100/133 latest 176"]
+
+
+def test_the_ap_silent_longest_makes_room(six):
+    # Five reporters for four slots: the first goes, the others stay
+    assert six("rep 1 1 131 rep 2 6 131 rep 3 11 131 rep 4 36 131 "
+               "rep 1 1 131 rep 5 40 131 reps") == \
+        ["1/1/131 5/40/131 3/11/131 4/36/131 latest 5"]

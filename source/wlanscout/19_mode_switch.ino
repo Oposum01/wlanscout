@@ -5,8 +5,6 @@ void applyPendingMode()
 {
     if (pendingMode >= 0)
     {
-        PROBE_MARK("mode switch");
-
         int8_t wanted = pendingMode;
         bool   asked  = pendingModeAsked;
 

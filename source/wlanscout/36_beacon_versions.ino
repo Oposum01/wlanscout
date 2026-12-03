@@ -110,6 +110,27 @@ uint32_t bvElemHash(uint8_t id, const uint8_t *body, uint8_t len)
         if (len >= 7 && b[0] == 0x00 && b[1] == 0x50 && b[2] == 0xF2 &&
             b[3] == 2)
             b[6] &= 0xF0;            //   its update count
+
+        // NAN, 50:6F:9A type 0x13: master preference and random
+        // factor (drawn anew every 120 to 240 s), the anchor
+        // master's rank, hops and beacon time; attributes of ID and
+        // a 2-octet length
+        if (len >= 4 && b[0] == 0x50 && b[1] == 0x6F && b[2] == 0x9A &&
+            b[3] == 0x13)
+        {
+            for (uint16_t i = 4; i + 3 <= len;)
+            {
+                uint16_t l = b[i + 1] | (b[i + 2] << 8);
+
+                if (i + 3 + l > len)
+                    break;
+
+                if (b[i] == 0 || b[i] == 1)   // Master Indication, Cluster
+                    memset(&b[i + 3], 0, l);
+
+                i += 3 + l;
+            }
+        }
         break;
 
     case 255:
@@ -175,7 +196,15 @@ uint8_t bvElements(const uint8_t *frame, uint16_t length,
 {
     uint8_t count = 0;
 
-    out[count++] = { 0xFFFF, 0, 0, bvFnvBytes(2166136261u, &frame[32], 4),
+    /*
+     * A NAN cluster sends sync beacons (512 TU) and discovery beacons
+     * (100 TU) by design: its capabilities only, not the interval
+     */
+    bool nan = isNanCluster(&frame[16]);
+
+    out[count++] = { 0xFFFF, 0, 0,
+                     bvFnvBytes(2166136261u, &frame[nan ? 34 : 32],
+                                nan ? 2 : 4),
                      0 };
 
     for (uint16_t pos = 36; pos + 2 <= length;)
@@ -381,8 +410,14 @@ void beaconVersionFrame(const struct MgmtFrameCopy &entry)
 
     const uint8_t *f = entry.data;
 
-    // Beacons only, sent by the BSS itself: Addr2 is Addr3
-    if ((f[0] & 0xFC) != 0x80 || memcmp(&f[10], &f[16], 6) != 0)
+    // Beacons only, sent by the BSS itself (Addr2 is Addr3) or by a
+    // member of a NAN cluster, kept under the cluster ID
+    if ((f[0] & 0xFC) != 0x80)
+        return;
+
+    const uint8_t *owner = beaconOwner(f);
+
+    if (owner == nullptr)
         return;
 
     uint32_t now = millis();
@@ -391,11 +426,11 @@ void beaconVersionFrame(const struct MgmtFrameCopy &entry)
 
     uint8_t count = bvElements(f, entry.length, cur);
 
-    BeaconTrack *tp = bvTrackOf(&f[10]);
+    BeaconTrack *tp = bvTrackOf(owner);
 
     if (tp == nullptr)
     {
-        tp = bvNewTrack(&f[10], now);
+        tp = bvNewTrack(owner, now);
 
         memcpy(tp->prev, cur, count * sizeof(BvElem));
         memcpy(tp->agreed, cur, count * sizeof(BvElem));
@@ -590,8 +625,11 @@ void sendBeaconVersions()
 
         while (frameCursorNext(c, f))
         {
-            if (f.us == v.us && f.length >= 16 &&
-                memcmp(&f.data[10], bssid, 6) == 0)
+            const uint8_t *owner = f.length >= 22 ? beaconOwner(f.data)
+                                                  : nullptr;
+
+            if (f.us == v.us && owner != nullptr &&
+                memcmp(owner, bssid, 6) == 0)
             {
                 outStr(",\"frame\":\"");
                 outBase64(f.data, f.length);

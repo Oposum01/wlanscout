@@ -283,12 +283,17 @@ bool restartDhcpClient(const char *why)
     esp_err_t clearErr = esp_netif_set_ip_info(netif, &zero);
     esp_err_t startErr = esp_netif_dhcpc_start(netif);
 
-    Serial.printf("ETH: DHCP restart (%s): stop 0x%X, clear 0x%X, "
-                  "start 0x%X\r\n",
-                  why, stopErr, clearErr, startErr);
-
     bool ok = (startErr == ESP_OK ||
                startErr == ESP_ERR_ESP_NETIF_DHCP_ALREADY_STARTED);
+
+    // Stopping a client that never ran is no error either
+    bool stopOk = (stopErr == ESP_OK ||
+                   stopErr == ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED);
+
+    if (!ok || !stopOk || clearErr != ESP_OK)
+        Serial.printf("ETH: DHCP restart (%s): stop 0x%X, clear 0x%X, "
+                      "start 0x%X\r\n",
+                      why, stopErr, clearErr, startErr);
 
     if (!ok)
     {
@@ -621,6 +626,12 @@ static void w5500Read(uint16_t addr, uint8_t block, uint8_t *buf,
 
 void w5500Dump(const char *why)
 {
+#if !W5500_DUMPS
+    // Only when asked for at the console, see W5500_DUMPS
+    if (strcmp(why, "console") != 0)
+        return;
+#endif
+
     if (!ethPresent)
     {
         Serial.printf("[w5500] %s: not started\r\n", why);
@@ -654,8 +665,8 @@ void w5500Dump(const char *why)
 }
 
 /*
- * The W5500 sometimes resets on its own (seen on the kit, cause not
- * known yet): every register back to its default, the MAC address
+ * The W5500 sometimes resets on its own (seen on the kit with 20 cm
+ * wires, gone with 10 cm ones): every register back to its default, the MAC address
  * zero, the socket closed, and the PHY negotiating again, so the
  * switch sees the link go down for two seconds. The ESP-IDF driver
  * does not notice; it goes on as if the socket were open and nothing
@@ -790,7 +801,6 @@ bool ethLoop()
 {
     if (w5500WasReset())
     {
-        PROBE_MARK("eth reinit");
         w5500Dump("reset by itself");
 
         Serial.println("ETH: reinitialising the interface "
@@ -806,7 +816,6 @@ bool ethLoop()
 
     if (arpCheck())
     {
-        PROBE_MARK("eth reinit");
         Serial.println("ETH: reinitialising the interface "
                        "(no ARP answer from the gateway)");
 
@@ -819,7 +828,6 @@ bool ethLoop()
     {
         ethReinitRequested = false;
 
-        PROBE_MARK("eth reinit");
         Serial.println("ETH: reinitialising the interface "
                        "(serial console)");
 
@@ -955,7 +963,6 @@ bool ethLoop()
             reinitCount++;
             lastReinit = millis();
 
-        PROBE_MARK("eth reinit");
             Serial.printf("ETH: reinitialising the interface "
                           "(attempt %u)\r\n",
                           (unsigned)reinitCount);
@@ -1036,8 +1043,6 @@ void ntpLoop()
 {
     if (ethGotIP && !ntpStarted)
     {
-        PROBE_MARK("ntp sync");
-
         // The server from DHCP first, if the lease brought one
         if (ntpTakeDhcpServer())
             configTime(0, 0, ntpDhcpServer, NTP_SERVER1, NTP_SERVER2);

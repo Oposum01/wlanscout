@@ -268,3 +268,93 @@ def test_no_graphs_recorded(opened):
 
     assert "none" in opened.js(
         "document.querySelector('#watchTable').innerText")
+
+
+
+def open_capture_with(app, bssid, kept=1):
+    app.api["watch"] = {"ok": 1, "keep": kept, "step": 5, "next": 2,
+                        "first": 0, "epoch": 0, "up": 0, "s": samples(2)}
+    app.api["system"] = dict(app.api["system"], watch=[
+        [bssid, kept, 0, 100, 2], ["02:00:00:00:00:99", 0, 0, 50, 12]])
+    app.js("showSettings('capture')")
+    app.js("updateSystem()")
+    app.page.wait_for_function(
+        "() => document.querySelectorAll('#watchTable button').length === 6")
+
+
+def test_view_opens_the_graphs_under_the_recording(opened):
+    bssid = opened.js("networks[1].bssid")
+    open_capture_with(opened, bssid)
+    record_calls(opened)
+    opened.page.locator("#watchTable tr").first.locator(
+        "button", has_text="View").click()
+    opened.page.wait_for_function("() => graphWatch && graphWatch.answered")
+
+    # Stays in Settings, the graphs in a row under the recording's
+    assert opened.js("uiPage") == "settings"
+    assert opened.js("document.getElementById('tip').style.display") != \
+        "block"
+    assert opened.js("graphWatch.bssid") == bssid
+    assert opened.js("""(() => { const r = document.getElementById(
+        'watchTable').rows; return r.length === 3 &&
+        !!r[1].querySelector('.watchView canvas'); })()""")
+    assert opened.js("""document.querySelector('.watchView .tipGraph canvas')
+        .clientWidth""") > 200
+    assert opened.page.locator(".watchView .graphKeep").is_checked()
+
+    # A poll of the list keeps it open, the button says Hide
+    opened.js("updateSystem()")
+    opened.page.wait_for_timeout(300)
+    assert opened.js("!!document.querySelector('#watchTable .watchView')")
+    hide = opened.page.locator("#watchTable tr").first.locator(
+        "button", has_text="Hide")
+    assert hide.count() == 1
+
+    # Hide ends this viewer only: no keep=0
+    hide.click()
+    opened.page.wait_for_function("() => !graphWatch")
+    assert opened.js("!document.querySelector('#watchTable .watchView')")
+    assert calls(opened)[-1] == "/api/watch?bssid=" + bssid + "&stop=1"
+
+
+def test_view_closes_on_leaving_capture(opened):
+    bssid = opened.js("networks[0].bssid")
+    open_capture_with(opened, bssid)
+    opened.page.locator("#watchTable button", has_text="View").first.click()
+    opened.page.wait_for_function("() => graphWatch && graphWatch.answered")
+    opened.js("showSettingsTab('log')")
+    assert opened.js("graphWatch") is None
+
+    opened.js("showSettings('capture')")
+    opened.page.locator("#watchTable button", has_text="View").first.click()
+    opened.page.wait_for_function("() => graphWatch && graphWatch.answered")
+    opened.page.locator("#modeWifiBtn").click()
+    assert opened.js("graphWatch") is None
+
+
+def test_view_of_another_recording_replaces_it(opened):
+    bssid = opened.js("networks[0].bssid")
+    open_capture_with(opened, bssid)
+    opened.page.locator("#watchTable tr").first.locator(
+        "button", has_text="View").click()
+    opened.page.wait_for_function("() => graphWatch && graphWatch.answered")
+    opened.page.locator("#watchTable button", has_text="View").last.click()
+    opened.page.wait_for_function(
+        "() => graphWatch && graphWatch.bssid === '02:00:00:00:00:99'")
+
+    assert opened.js(
+        "document.querySelectorAll('#watchTable .watchView').length") == 1
+    assert opened.js("""document.getElementById('watchTable').rows[2]
+        .querySelector('.watchView') !== null""")
+
+
+def test_view_on_a_phone(phone):
+    bssid = phone.js("networks[2].bssid")
+    open_capture_with(phone, bssid)
+    phone.page.locator("#watchTable tr").first.locator(
+        "button", has_text="View").tap()
+    phone.page.wait_for_function("() => graphWatch && graphWatch.answered")
+    phone.page.wait_for_timeout(800)
+
+    assert phone.js("!!document.querySelector('#watchTable .watchView')")
+    assert phone.js("document.documentElement.scrollWidth") <= 390

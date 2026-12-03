@@ -2,9 +2,17 @@
 
 ## The four Wi-Fi views
 
-The tabs under the header switch between them, in the order BSSIDs,
-Stations, RSSI spectrum and IE catalog; the stations have a chapter of
-their own, [Stations](stations.md).
+The tabs under the header switch between them:
+
+| View | Shows |
+|------|-------|
+| [BSSIDs](#bssids) | every network over the spectrum it occupies, at the height of its signal, and the [network table](#reading-the-network-table) under it |
+| [Stations](stations.md) | which client sits on which AP, and the station tables |
+| [RSSI spectrum](#rssi-spectrum) | the receive level per channel over time, as a curve and a waterfall |
+| [IE catalog](#ie-catalog) | elements this firmware does not decode yet, kept across reboots |
+
+What is notable about a network, and what changed in its configuration,
+is under [Anomaly hints and the bell](anomalies.md).
 
 ![Spectrum views](images/04-view-tabs.png)
 
@@ -16,6 +24,21 @@ grouped into panels per band. OFDM (802.11a/g and everything after)
 is flat over the channel with steep edges, a trapeze; an 802.11b-only
 BSS sends DSSS, whose spectrum is a bell 22 MHz wide, strongest at the
 centre and falling away to either side, and is drawn as one.
+
+The band headings *2.4 GHz* and *5 GHz* are buttons (a hover says what
+a click does): one shows only that band across the whole width, for a
+phone held upright, the lit one both again. The network table below
+follows it ("4 of 9 networks shown, 2.4 GHz only"), the station table
+and the 6 GHz list do not; the sweep stays as it is, the browser keeps
+the choice. Clicking a shape keeps its tooltip open, as a click on a
+table row does (so does clicking an AP or station in the station
+graph). Its *scan only channel 36* button narrows the sweep to that
+channel, see [Sweep and reception](sweep.md#the-sweep). This is the
+view the network table belongs to.
+
+#### Special shapes
+
+An 802.11b-only BSS is drawn as the DSSS bell described above:
 
 ![Example: an 802.11b-only AP drawn as the DSSS bell](images/30-dsss-bell.png)
 
@@ -35,17 +58,6 @@ tooltip's Channel row names both ranges.
 2nd 80 in the panel of the upper 5 GHz channels; the Channel row in
 the tooltip gives both ranges.*
 
-The band headings *2.4 GHz* and *5 GHz* are buttons (a hover says what
-a click does): one shows only that band across the whole width, for a
-phone held upright, the lit one both again. The network table below
-follows it ("4 of 9 networks shown, 2.4 GHz only"), the station table
-and the 6 GHz list do not; the sweep stays as it is, the browser keeps
-the choice. Clicking a shape keeps its tooltip open, as a click on a
-table row does (so does clicking an AP or station in the station
-graph). Its *scan only channel 36* button narrows the sweep to that
-channel, see [Sweep and reception](sweep.md#the-sweep). This is the
-view the network table belongs to.
-
 A Wi-Fi 7 BSS that leaves 20 MHz subchannels out of its width
 (preamble puncturing, from the EHT Operation element) keeps its whole
 trapeze, the subchannels left out cross-hatched in its colour, with
@@ -56,7 +68,7 @@ puncture dynamically, leaving a subchannel out while other BSSs load
 it and taking it back afterwards; the graph shows what the last beacon
 says. Each switch rings the bell, and an AP that does this all day is
 *flapping*, see [Configuration changes and the
-bell](#configuration-changes-and-the-bell).
+bell](anomalies.md#configuration-changes-and-the-bell).
 
 ![Example: a Wi-Fi 7 AP on 36/160 leaving out 44 and 48](images/29-puncturing.png)
 
@@ -80,14 +92,24 @@ BSS that has no secondary at all, are left out of the hatch, and the
 BSS tooltip marks them *Note: implausible load*.
 
 The band is binned at 2 MHz and the busiest reporter wins per bin.
-Amber from 40 %, red from 70 %, with one badge in the corner of each
-hatched stretch, red when any part of it is. Hovering it names the
+Amber from 40 %, red from 70 %, and denser the higher the load, rising
+evenly from 40 to 100 % so a red stretch is never fainter than an amber
+one. One badge in the corner of each hatched stretch, red when any part
+of it is. Hovering it names the
 channels in the stretch, e.g. *channels 36–48 (5170–5250 MHz)* for an
 80 MHz BSS on 36, and the contributors with their channel and width.
 Where the busiest reporter changes within a stretch, a 160 MHz BSS
 with a busier 80 MHz one on its upper half, the tooltip says *up to*
 the highest and lists the parts, e.g. *channels 100–112: 87 %,
 channels 116–128: 100 %*.
+
+The tooltip also says how long the stretch has
+been at 40 % or more, through red without starting anew, and its *load
+average* over 1, 5 and 15 min as on Linux (see [Load](#load)). The
+sensor counts both per BSS; with more than one reporter the time is
+*at least* that of the one over 40 % longest, as the busiest may have
+taken turns, and each average the highest of theirs. Every reporter's
+line has its own.
 
 This is **not** a measurement the sensor made. Every AP fills the
 element in from its own position, two APs on one channel can
@@ -117,17 +139,16 @@ The second shows what the radio *actually received* over time — which
 channels carried traffic, how strong it was, and how that changed.
 
 > **This is not a spectrum analyser.** Every RSSI value comes from an
-> 802.11 frame the radio decoded; frames that fail the FCS are discarded
-> before they are counted. A microwave oven, a video sender or an analog
-> camera transmits no 802.11 frames and is therefore **invisible in both
-> views** — a channel ruined by one of them shows up as empty, not as
-> busy. What such interference does cause is a rise in dropped and
-> FCS-failed frames and a fall in the counts of the APs on that channel,
-> which is an indirect hint at best.
->
-> Raw power regardless of protocol, in 2.4 GHz only, is the
-> [802.15.4 energy waterfall](ieee802154.md); a real spectrum from a
-> second ESP32-C5 is in the [Outlook](outlook.md).
+> 802.11 frame the radio decoded; frames that fail the FCS (the frame's
+> checksum) are discarded before they are counted. A microwave oven, a
+> video sender or an analog camera transmits no 802.11 frames and is
+> therefore **invisible in both views** — a channel ruined by one of
+> them shows up as empty, not as busy. What such interference does cause
+> is a rise in dropped and FCS-failed frames and a fall in the counts of
+> the APs on that channel, which is an indirect hint at best. > Raw
+> power regardless of protocol, in 2.4 GHz only, is the [802.15.4 energy
+> waterfall](ieee802154.md); a real spectrum from a second ESP32-C5 is
+> in the [Outlook](outlook.md).
 
 Resolution is per channel, not per subcarrier: one value per dwell, so
 the waterfall is as fine as the channel plan and no finer.
@@ -139,8 +160,9 @@ the waterfall is as fine as the channel plan and no finer.
 **Stations** draws the station graph: which client sits on
 which AP, and how much each has been heard.
 
-**IE catalog** collects elements to look at in Wireshark, see
-[below](#ie-catalog).
+**IE catalog** keeps the elements this firmware does not decode yet,
+recorded by chance in the field, so that they can be looked into later
+and decoded in a next version, see [below](#ie-catalog).
 
 ---
 
@@ -169,43 +191,21 @@ are compared exactly instead: `ch:1` is channel 1, not 11 or 100,
 `wifi6` are spellings the filter adds so that a channel number or a
 width does not also hit every MAC address that contains the digits.
 
-The **?** beside the filter lists the terms it adds itself:
+Some of the terms the filter adds itself, the **?** beside it lists them
+all:
 
 | Term | Finds |
 |------|-------|
 | `ch:36` | channel, exactly |
 | `80mhz` | width (`20mhz` … `320mhz`) |
-| `2.4ghz` | band, or `5ghz` |
-| `wifi6` | standard (`wifi4` … `wifi7`), also `ax` |
+| `5ghz` | band, or `2.4ghz` |
+| `wifi7` | standard (`wifi4` … `wifi7`) |
 | `wpa3` | security as in the table (`open`, `owe`, `wpa2-eap` …) |
-| `sae` | AKM (`psk`, `eap`, `owe` …), also in the RSNE Override (2) |
-| `ccmp` | cipher (`tkip`, `gcmp-256` …) |
-| `pmf:required` | PMF required, or `pmf:capable`, `pmf:off` (`pmf` alone also finds the notes about PMF) |
-| `wps` | WPS on |
-| `de` | country, two letters |
-| `2ss` | spatial streams |
-| `mesh` | 802.11s mesh point |
-| `ibss` | ad hoc, also `adhoc` |
+| `sae` | AKM (`psk`, `eap`, `owe` …) |
+| `pmf:required` | PMF required, or `pmf:capable`, `pmf:off` |
 | `mlo` | multi-link (Wi-Fi 7) |
-| `drone` | Remote ID, also `remote id` |
 | `changed` | configuration changed (the bell) |
-| `fastbeacons` | beacons faster than their interval |
-| `probetsf0` | timestamp 0 in every probe response |
-| `dtim:3` | DTIM period, exactly |
-| `mdid:4a2b` | 802.11r mobility domain, as hostapd or Wireshark has it |
-| `ranging` | FTM frames seen with this BSSID |
-| `ftm responder` | FTM announced (also `ftm initiator`) |
-| `colour change` | BSS colour change announced |
-| `broken suite` | cipher suite under a misplaced OUI |
-| `basic:1` | a basic rate in Mbit/s, exactly (`basic:none`: none marked) |
-| `headunit` | a car's: Car Connectivity Consortium element or CarPlay accessory |
-| `camera` | wireless camera kit (Xiongmai/AltoBeam element) |
-| `punctured` | Wi-Fi 7 subchannels left out (preamble puncturing) |
-| `twt` | Target Wake Time offered or scheduled (`twt schedule`: a broadcast one) |
-| `wave2` | Wi-Fi 5 AP with MU-MIMO (Wave 2), `wave1` without |
 | `collision` | BSS colour also used by another device on the channel |
-| `broadcom chip` | Wi-Fi chip from the vendor elements |
-| `ma-m` | BSSID from a small IEEE block, also `ma-s` |
 
 Beyond these, any word of a tooltip line or a note works too: `tkip`,
 `evil twin`, `dfs`, a manufacturer or an AP name.
@@ -270,7 +270,7 @@ without either is it `randomised (LAA)`. A locally administered
 station address is taken as random.
 
 **The notes column**, between Age and pcap, carries the anomaly hints,
-see [Anomaly hints](#anomaly-hints).
+see [Anomaly hints](anomalies.md#anomaly-hints).
 
 ### Tooltip
 
@@ -308,7 +308,9 @@ already, Graphs dashed, and it works once the row is clicked.
   tab and the browser can close, and after a restart the sensor begins
   again (the samples start anew, they live in RAM). Such a BSS has a
   small chart symbol beside its notes in the network table; Settings →
-  Capture, *Graphs recorded*, lists every recording with *CSV* (one line
+  Capture, *Graphs recorded*, lists every recording with *View* (its graphs
+  in a row under it, as in the Graphs tab; *Hide* or leaving Capture
+  closes them, a kept recording goes on), *CSV* (one line
   per 5 s step) and *stop*.
 - **Limits.** Up to four BSSs are recorded at once, from any number of
   browsers. While the sweep is on other channels a step has no beacon:
@@ -349,9 +351,9 @@ routers are left out:
 | *Device: Drone* | Remote ID |
 | *Device: TV*, printer, set-top box, game console … | the device type from WPS or Wi-Fi Direct |
 | display | a Miracast sink without a device type, or with only *computer, unknown* |
-| *Device: Car (head unit, Mercedes MBUX)*, BMW, Audi MMI, Ford SYNC, *My Škoda*, *My VW*, *My SEAT*, *My Fiat* | a car's head unit by its name; a Toyota's *Smartphone_connect_* from Panasonic Automotive's OUI, a Mazda's *Mazda_…_SPL* with its own BSSID in the name, *Magneti Marelli* by its OUI alone, whatever the owner named it |
-| car maker as manufacturer, *Porsche · HARMAN*, *Fiat · Marelli* | when nothing else names one: the brand in the model field of Apple's Device IE, alone or as its first word, before the supplier naming itself |
-| *Module: AUMOVIO (telematics)*, Visteon, Panasonic Automotive, Magneti Marelli | on a vehicle, a module made for cars, by the BSSID |
+| *Device: Car (head unit, Mercedes MBUX)*, BMW, Audi, Ford, Škoda, VW, SEAT, Fiat, Toyota, Mazda | a car's head unit by the SSID it ships with, some also by the maker's OUI |
+| car maker as manufacturer, *Porsche · HARMAN* | the brand in the model field of Apple's Device IE, before the supplier |
+| *Module: AUMOVIO (telematics)*, Visteon … | a module made for cars, by the BSSID's OUI |
 | *Vehicle (aftermarket head unit)* | an `AndroidAP_` calling itself a bus |
 | chip *Arkmicro* | a CarPlay dongle: its SoC maker |
 | *wireless CarPlay adapter, Magic AutoBox* | a box retrofitted for wireless CarPlay, by the model in Apple's Device IE |
@@ -368,18 +370,57 @@ keeps the registry's name. Then:
 | Section | Holds |
 |---------|-------|
 | REMOTE ID | only for a drone: status, height, altitudes, speed and heading, map links to drone and pilot, EU class, self-ID text, age of the report |
-| RADIO | channel, width, occupied range, the centre if it is not the channel itself, standard with the announced generations and spatial streams and what the capabilities say beyond them, TWT, basic rates, ad-hoc (IBSS) with its ATIM window, NAN (master preference, anchor master and hops), QoS Management (DSCP policy, SCS traffic description: a client asks for priority for one of its flows such as a call, from the Wi-Fi Alliance Capabilities element), the BSS colour and announced switches, Multiple BSSID, the 6 GHz BSSs it announces (channel, width, BSSID, co-located, SSID), the vendor elements (OUI, types, owner; one line per OUI unless a type has a name of its own), the Apple accessory (manufacturer, model, name), the operating mode (width and streams in use), Wi-Fi Direct (group owner, persistent group, cross connection, device name) and Miracast, an HP printer's model, a wireless camera kit's status; see [Radio](#radio) |
-| SECURITY | security, AKM, ciphers, PMF and, on the same line, WPS with the device name, manufacturer and model it announces; the config methods and AP Setup Locked are kept from the probe responses, a beacon without them does not clear them; pre-authentication, Hotspot 2.0, beacon protection; the RSNE/RSNXE Override, i.e. the security offered to Wi-Fi 7 clients beside the RSN element for all others; Interworking (access network type, Internet, venue, HESSID) and the Advertisement Protocol (ANQP …); the OWE transition partner |
+| RADIO | channel, width, standard, rates, and what the AP says about itself: [the list](#what-radio-and-security-show) below, the detail under [Radio](#radio) |
+| SECURITY | security, AKM (the login method: PSK, SAE, EAP …), ciphers and PMF, WPS, and more: [the list](#what-radio-and-security-show) below |
 | MESH | peerings and path selection of an 802.11s mesh BSS |
 | ROAMING | the 11k, 11v and 11r detail (with the mobility domain), MBO-OCE (cellular data aware, OCE, channels to avoid), the measurement pilot interval |
 | FTM | Fine Timing Measurement seen with this BSSID as the responder, see below |
 | MULTI-LINK | the AP MLD, its links, EML and MLD capabilities |
 | POWER | country, Tx power envelope, power constraint, TPC report, Quiet intervals |
-| LOAD | stations observed, BSS load, beacon interval, the DTIM period with buffered group traffic and the stations with frames waiting (TIM), the beacon gaps, extended BSS load, available admission capacity, BSS Max Idle Period, ERP |
+| LOAD | stations observed, BSS load, beacon interval, the DTIM period (every how many beacons the AP sends buffered broadcasts) with buffered group traffic and the stations with frames waiting (TIM), the beacon gaps, extended BSS load, available admission capacity, BSS Max Idle Period, ERP |
 | TIME | the AP's uptime from the beacon timestamp and when that last went back, the AP's clock from its Time Advertisement, its time zone |
-| CHANGES | the configuration changes, eight per BSS, the old value struck through, and AP restarts with how long it had been up, see [Configuration changes and the bell](#configuration-changes-and-the-bell) |
+| CHANGES | the configuration changes, eight per BSS, the old value struck through, and AP restarts with how long it had been up, see [Configuration changes and the bell](anomalies.md#configuration-changes-and-the-bell) |
 | CAPTURE | beacons heard, how long the BSS is known, what is in the capture buffer |
 | NOTES | the coloured hints, always last |
+
+#### What RADIO and SECURITY show
+
+RADIO, as far as the beacons carry it:
+
+- channel, width, the occupied range, the centre if it is not the
+  channel itself
+- standard with the announced generations and spatial streams, and
+  what the capabilities say beyond them; TWT; the basic rates
+- ad hoc (IBSS) with its ATIM window; NAN (master preference, anchor
+  master and hops)
+- QoS Management: DSCP policy, SCS traffic description (a client asks
+  for priority for one of its flows, a call for instance; from the
+  Wi-Fi Alliance Capabilities element)
+- the BSS colour and announced switches; Multiple BSSID
+- the 6 GHz BSSs it announces (channel, width, BSSID, co-located, SSID)
+- Multi-band: the same AP on another band for Fast Session Transfer,
+  60 GHz (802.11ad) with its channel and centre, BSSID and beacon
+  interval (filter `60ghz`, `wigig` or `multi-band`)
+- the vendor elements (OUI, types, owner; one line per OUI unless a
+  type has a name of its own)
+- the operating mode (width and streams in use)
+- what devices say about themselves: the Apple accessory (manufacturer,
+  model, name), Wi-Fi Direct (group owner, persistent group, cross
+  connection, device name) and Miracast, an HP printer's model, a
+  wireless camera kit's status
+
+SECURITY:
+
+- security, AKM, ciphers, PMF and, on the same line, WPS with the
+  device name, manufacturer and model it announces; the config methods
+  and AP Setup Locked are kept from the probe responses, a beacon
+  without them does not clear them
+- pre-authentication, Hotspot 2.0, beacon protection
+- the RSNE/RSNXE Override: the security offered to Wi-Fi 7 clients
+  beside the RSN element for all others
+- Interworking (access network type, Internet, venue, HESSID) and the
+  Advertisement Protocol (ANQP …)
+- the OWE transition partner
 
 #### Remote ID
 
@@ -487,12 +528,35 @@ long the stations stay awake after a beacon to announce buffered
 frames, 0 when none of them sleeps. The filter finds them with `ibss`
 or `adhoc`.
 
+Every member sends from its own address, and one BSSID can be in use
+on several channels at once: Open Mesh's APs run their backbone as the
+cell `02:CA:FE:CA:CA:40`, an MR900 on 11 and 44, an A60 on 11, another
+on 1, three cells in truth. The members are equals, none leads the
+cell, so the row shows the beacons of the member this sensor hears
+best: another takes its place when it arrives 6 dB stronger or the
+shown one has not been heard for 30 s. A sensor elsewhere may show
+another member. The *Channel* column adds the channels of
+the others, `11 (+1, 44)`, and the tooltip's *Members* lists each with
+channel, signal and when it was heard last. Configuration changes,
+restarts and beacon gaps are not tracked for an IBSS: another member
+shown, or its clock, is no change. The pcap link takes the frames
+that carry the BSSID in Addr3, from every member.
+
 **NAN clusters.** Beacons of NAN (Wi-Fi Aware) clusters, sent from a
 cluster ID `50:6F:9A:01:xx:xx` by phones for Nearby Share and the like,
 are listed as *NAN cluster (Wi-Fi Aware)* instead of a hidden network.
 Their tooltip has a NAN line from the NAN element: the sender's master
 preference and random factor, and how many hops away the cluster's
 anchor master is (*is the anchor master* when it is the sender itself).
+Every device in the cluster beacons under the cluster ID, each from its
+own address, with sync beacons (512 TU, time units of 1.024 ms) and
+discovery beacons (100 TU), often on channel 6 and 149 both. Channel,
+standard and interval therefore alternate by design: a cluster gets no
+configuration changes, but it keeps beacon versions under its ID
+(*Beacons* tab), so changed elements can still be compared; each
+version's sender is in the frame. Neither the beacon interval nor the
+ranks in the NAN element (master preference, random factor, anchor
+master, hops), which change by themselves, make a version.
 
 **Not an access point.** A device that beacons without being an AP, an
 Xbox's link to its controllers or a Wi-Fi Direct device waiting to be
@@ -590,17 +654,18 @@ the Basic one, a blue note. The station side is under
 #### Power
 
 The POWER section keeps the figures on one line as long as they need
-no reading: `Country DE · TPE 23 dBm · power constraint 3 dB ·
-TPC 12 dBm`. The power constraint (element 32) is how many dB the AP
+no reading:
+`Country DE · TPE 23 dBm · power constraint 3 dB · TPC 12 dBm`. The power constraint (element 32) is how many dB the AP
 keeps below the limit of its Country element; the TPC report
 (element 35) is the power the beacon actually went out with, the most
 direct sign of what the AP is set to.
 
 **Tx power envelope** is the Transmit Power Envelope element (195): the
 highest power the AP allows on its channel, and with it the limit its
-clients are held to. It comes in four kinds — local or
-regulatory-client limit, each either as EIRP per channel width (20, 40,
-80, 160, 320 MHz) or as PSD per 20 MHz subchannel, the form 6 GHz uses.
+clients are held to. It comes in four kinds — local or regulatory-client
+limit, each either as EIRP (the power radiated, the antenna's gain
+included) per channel width (20, 40, 80, 160, 320 MHz) or as PSD (power
+spectral density, per MHz) per 20 MHz subchannel, the form 6 GHz uses.
 An AP can send more than one. A plain EIRP that is the same for every
 width and at least 18 dBm is shown as `TPE 23 dBm` on that line;
 anything else gets an Envelope row of its own, up to two:
@@ -624,6 +689,16 @@ and routinely disagree: the AP knows all of its clients, the sensor only
 those within its own range and only on the channels it visits, so its
 number is normally the lower one. An AP that reports no BSS Load at all
 leaves only the observed count.
+
+**How long and on average.** While the AP's utilisation is at 40 % or
+more, the amber mark of the hatch, the line says for how long, e.g.
+*(≥ 40 % for 3 min 20 s)*, amber, red from 70 %. Going on into red does
+not start it anew, and a dip under 40 % ends it only after 30 s, since
+the value jumps from beacon to beacon. After it comes the *load average*
+as on Linux, the utilisation averaged over 1, 5 and 15 min: *load
+average 45, 38, 30 %* is a load on the rise. The sensor counts both
+itself, open page or not, from the first beacon it heard with the
+element; a BSS that drops the element starts anew.
 
 **Extended BSS Load** (element 193, from VHT on) adds to the BSS load
 line: MU-MIMO capable stations, how often spatial streams go unused and
@@ -673,7 +748,7 @@ labelled separately in the tooltip.
 ## IE catalog
 
 The pink `?` in the notes column of the network table marks elements
-the firmware does not know yet (see [Anomaly hints](#anomaly-hints)).
+the firmware does not know yet (see [Anomaly hints](anomalies.md#anomaly-hints)).
 Those marks belong to the networks the table holds, and a network
 leaves the table some time after it was last heard, its marks with it.
 To find out what the firmware still misses out in the field, the
@@ -731,13 +806,14 @@ at the end of a row downloads every stored frame that carries that
 element; *Download all frames* gets the whole file. Worth opening in
 Wireshark before writing a parser.
 
-A frame is not catalogued past a known element with a length the
-standard does not allow (element 72 with 8 octets instead of 1, say),
-or past a second SSID element: what follows is the device's own use of
-the numbers, or zeros.
+Nothing is catalogued from a frame with a known element of a length
+the standard does not allow (element 72 with 8 octets instead of 1,
+say) or with a second SSID element, not even what comes before it:
+the device uses the numbers its own way, or the frame is garbage that
+passed the FCS check, and where it starts cannot be told.
 
 After a firmware update, the first start removes the rows of what is
-decoded now, with the frames stored only for them; the event log says
+decoded now or passed over since, and of frames that no longer count, with the frames stored only for them; the event log says
 how much went. This cannot be undone, so *Download all frames* first
 if the old frames matter.
 
@@ -747,318 +823,3 @@ sensor has a clock — NTP, the browser, or an AP's Time Advertisement;
 before that a time is shown as `boot 3, +2 min 10 s`. The boot counter
 is kept in NVS; the settings page shows the current boot under Sensor
 and the catalog state under Capture.
-
-## Anomaly hints
-
-Everything notable about a BSS lives in the tooltip rather than in a
-column of its own, with the notes column between Age and pcap carrying
-the count: `?` pink, `%` blue, `!` amber, `✕` red, always in that order,
-repeated per finding and capped at four with a `+`. The column sorts by
-weight, one red above any number of amber, one amber above any number of
-blue, one blue above any number of pink. In the tooltip the notes come in the same
-order: red first, then amber, blue, and pink last. A configuration
-change adds a `Δ`, see [Configuration changes and the
-bell](#configuration-changes-and-the-bell).
-
-![Tooltip with hints](images/08-network-tooltip.png)
-
-**Blue — state of the air**
-
-- position or address given in FTM frames, see
-  [Fine Timing Measurement](#fine-timing-measurement)
-- a multi-link AP removing a link (Reconfiguration Multi-Link element),
-  with the beacons left and about how long that is; the bell notes the
-  announcement, not the countdown
-- part of the channel left out (preamble puncturing): the 20 MHz
-  subchannels a Wi-Fi 7 BSS does not use, after radar on a DFS
-  channel, interference there, or dynamically while other BSSs load
-  that subchannel; `punctured` in the filter
-- a wireless camera kit (an AltoBeam chip, a Xiongmai recorder; its
-  element under the unregistered OUI 30:FF:83): a camera's link to
-  its recorder, "signal 63", or the recorder's model and whether it
-  takes new cameras; the RADIO section has it as *Camera kit*, the
-  filter finds them with `camera`
-- Channel Switch Announcement, with target channel and beacons
-  remaining, the width after it (Wide Bandwidth Channel Switch, alone or
-  in the Channel Switch Wrapper), a new country and, from the Max
-  Channel Switch Time, how long the AP is off the air at most
-  (*97 TU (99 ms)* from a Ruckus AP moving from 1 to 6). Mode 1, the stations
-  stop sending until the switch, points to radar; the same width and
-  centre as now only move the primary channel, the AP's own choice. An
-  AP sends it only in the last few beacons before it moves, so it is
-  easy to miss
-- DFS channel under ETSI rules
-- BSS colour 0 (no colour), see [BSS colour](#bss-colour)
-- BSS colour switched more than once: another BSS on the channel keeps picking the same colour
-- AP restarted in the last hour (beacon timestamp went back)
-- not an access point, see [Radio](#radio)
-- channel utilisation at or above 60 %
-- a Country element other than the one more than half of the networks
-  in range announce (at least five with a Country element): an AP set
-  up for another regulatory domain, bought abroad or left at a
-  default; its clients take that domain's channels and power limits
-- the same SSID with other security on another BSSID of the same
-  device (FRITZ!Boxes: WPA2 in 2.4 GHz, WPA2/WPA3 in 5 GHz): a client
-  changing band changes between PSK and SAE and logs in anew; not
-  where the multi-link split note already says so
-- several Country elements from one device (DE on its 2.4 GHz radio, US
-  on 5 GHz): implausible, one radio has its region set wrong. Another
-  country on other devices of the same SSID is the amber note below
-- a WPA element without an AKM (00-50-F2-00) beside an SAE RSN
-  element: no station can log in over it, so it does not turn the
-  network into WPA2/WPA3 either; the filter finds *wpa element without
-  akm*
-
-**Pink — not understood by this sensor**
-
-- an element the firmware does not know (the
-  [catalog](#ie-catalog) keeps them across reboots),
-  named by Wireshark's element
-  table, with the frame types it came in — an AP may send one only in
-  its probe responses and not in its beacons:
-  `Unknown element 68 BSS AC Access Delay (probe response)`
-
-The firmware keeps a list of the elements it decodes and of those it
-deliberately passes over (power capability, MU EDCA, the CF
-Parameter Set of old Linksys APs, the empty Neighbor Report some
-FRITZ!Boxes put into probe responses and the like); anything else is recorded, up to six per BSS. The note follows the
-catalog's rules for broken frames: nothing after an element of a
-length the standard does not allow or after a second SSID. A beacon
-or probe response like that is broken past the FCS check and not
-read at all, so it leaves no note the catalog has no row for, nor a
-change of configuration (a PAX9500 once sent an "element 24" with
-garbage for its ciphers). A station's frames are still read, some
-devices put content of their own under standard numbers. Vendor specific
-elements are proprietary by definition and not counted. A pink mark is
-not a fault of the AP — it means the sensor has met something it cannot
-show yet, and the frame is worth a look in Wireshark and worth reporting.
-Stations get the same pink lines in their tooltip, read from their
-probe and association requests.
-
-**Amber — odd but harmless**
-
-*Security*
-
-- Wi-Fi 7 without SAE-EXT-KEY, GCMP-256 or beacon protection, on a
-  PSK or SAE network: Wi-Fi 7 asks for WPA3 with all three, and many
-  Wi-Fi 7 clients connect as Wi-Fi 6 on one link without them, no
-  multi-link. The RSNE Override and Override 2 count, together, it is
-  where many APs offer them; OpenWrt puts SAE-EXT-KEY into Override 2
-  for multi-link
-- hidden SSID: it protects nothing, every client that joins sends the
-  name in clear and keeps probing for it wherever it goes (not for a
-  mesh, a NAN cluster or the hidden OWE half of a transition pair)
-- WPS present, with the config methods it offers
-- WPA3 transition mode
-- pre-authentication announced without an 802.1X AKM: it runs 802.1X
-  ahead of a roam, so with PSK or SAE alone it does nothing
-- a cipher or AKM suite under an OUI that does not belong in its
-  element (00-00-00-00 anywhere, 00-0F-AC in the WPA element,
-  00-50-F2 in the RSN element): a firmware fault of the AP, seen in
-  the WPA element of cable routers; the filter finds *broken suite*
-- an open network without OWE: everything in clear; the note advises
-  OWE (Enhanced Open), with an open transition network beside it for
-  older clients if need be. Not for the open half of an OWE pair or a
-  mesh
-- a Wi-Fi Direct group bridged to the infrastructure network (cross
-  connection)
-
-*Radio and PHY*
-
-- BSS colour collision: another device's BSS on the same channel uses
-  the same colour (BSSs of one device and colour 0 do not count), see
-  [BSS colour](#bss-colour); `collision` in the filter, the bell has a
-  switch as *BSS colour*
-
-  ![A colour collision with another AP on channel 36](images/31-colour-collision.png)
-
-- 40 MHz in 2.4 GHz
-- VHT elements in a 2.4 GHz beacon (a vendor extension for 256-QAM, not
-  802.11ac), or the same wrapped in Broadcom's vendor element (00:90:4C
-  type 4); in a Wi-Fi 6 BSS only for older Broadcom clients, HE brings
-  256-QAM in 2.4 GHz anyway
-- HT Greenfield announced
-- 40 MHz Intolerant
-- a 2.4 GHz channel in neither 1, 6, 11 nor 1, 5, 9, 13 (2, 3, 4, 7,
-  8, 10, 12): it overlaps the networks on both sides, which cannot
-  share the airtime with it
-- Multiple BSSID element
-- beacon interval other than 100 TU
-- no Country element
-- DTIM period above 3: broadcast and multicast wait that many beacon
-  intervals for stations in power save, so ARP, mDNS and the like answer
-  late; the filter finds a period with `dtim:3`, `dtim:10` …
-- beacons faster than their interval: of at least ten gaps between two
-  beacons heard back to back on the BSS's own channel, more than a fifth
-  under half an interval. A late beacon makes the next one early, but
-  hardly ever that early; many such gaps mean a second sender under the
-  BSSID, a cloned address or software sending beacons of its own beside
-  the AP (an ESP32 using `esp_wifi_80211_tx()` beside its SoftAP).
-  LOAD then shows the gaps and the shortest, the filter finds them with
-  `fastbeacons`
-- Tx power envelope below 18 dBm EIRP at 20 MHz: it binds the clients,
-  and usually the AP runs at reduced power as well; an AP that lowers
-  only its own power and leaves the envelope alone does not show up
-  here. See [Power](#power)
-- TPC report below 18 dBm, see [Power](#power)
-- admission control required (WMM ACM bit) for a class: clients
-  without ADDTS fall back to a lower class there
-- multi-link split: one device (BSSIDs alike but for the locally
-  administered bit, or within a block of sixteen) runs several bands,
-  each as an AP MLD of its own with a single link, where one AP MLD
-  with a link per band was meant. The links of one AP MLD share SSID
-  and security, so separate names per band, or WPA2 on one band and
-  WPA3 on another, keep them apart; the note says which of the two it
-  is. Clients then get no multi-link across the bands. Only for MLDs
-  that each name themselves link 0 and sit on different bands: a guest
-  network beside the main one on the same radio is an MLD of its own
-  by design, and a link 1 has a link 0 somewhere that is just not
-  heard. A lone AP MLD with one link is not flagged either, its other
-  link may be on a channel that is not swept.
-
-*Rates and legacy*
-
-- lowest basic rate at or below 2 Mbit/s: 802.11b rates, with the
-  advice to switch 802.11b off unless 802.11b devices still need it
-- no rate marked basic: the BSS requires nothing of its clients,
-  control frames fall back to the PHY's mandatory rates and the AP
-  picks the beacon rate itself
-- ERP protection on: OFDM frames go out behind RTS/CTS or CTS-to-self,
-  for an 802.11b station of the AP's own or one in an overlapping BSS
-- 802.11b station associated (ERP Non-ERP Present) without protection:
-  its DSSS frames at 1 to 11 Mbit/s still take a lot of airtime
-- no 802.11n (802.11b, a or g alone): old rates that take more airtime
-  from everyone; the note advises replacing the device
-
-*Consistency across an SSID*
-
-- compared with the other BSSs of its SSID on other devices (two of
-  them at least, two thirds agreeing): PMF not required where they
-  require it, the Country element missing or other than theirs, or
-  another mobility domain than theirs with 802.11r — fast transition
-  works within one domain only, so a station roaming between them logs
-  in anew (see [Roaming](#roaming-11k-and-11v))
-
-**Red — worth fixing**
-
-- timestamp 0 in every probe response, at least three and none with a
-  time, while the beacons carry the AP's timer: 802.11 has the TSF
-  timer in that field in probe responses as well, and some OpenWrt APs
-  leave it empty. Such a 0 is no restart and no uptime; the filter
-  finds them with `probetsf0`
-- two devices sending as one BSSID: every device has its own beacon
-  timer, and copying a MAC address does not copy it. The sensor keeps
-  the offset between the timer in a frame and the time it heard it;
-  a second offset, more than a second off the first and alternating
-  with it, at least four times and
-  each seen three times, is a second device: a cloned MAC address, an
-  evil twin, or two APs set to the same BSSID. A restart switches to a
-  new timer once and is no twin, and a device sending extra beacons of
-  its own (an ESP32 beside its SoftAP) has one timer, its own beacons
-  at most an interval off it; that is the amber
-  note on beacon gaps. It also goes to the bell, as *two clocks*
-- weaker security than the other BSSs of the same SSID on other
-  devices, where at least two of them agree, two thirds of them: WPA2
-  where they run WPA2-EAP, WPA2 where they run WPA2/WPA3. A client
-  looking for the network may log in here: an evil twin with its own
-  BSSID, or an AP left behind with an old setting. Maker and model are
-  not compared, networks are built from mixed hardware
-- an AP refusing new associations through MBO (*Association
-  Disallowed*, with the reason, e.g. maximum number of stations
-  reached)
-- an emergency reported by a drone
-- WEP; with no SSID it may as well be the proprietary link of a device
-  that is no AP
-- TKIP
-- SAE without PSK alongside it and PMF not required. In transition mode
-  (SAE beside PSK) PMF cannot be required, since the PSK clients the
-  mode exists for cannot do it, so MFPR = 0 is correct there and not
-  flagged
-- SAE while PMF is not even supported (neither this nor the one above
-  for an 802.11s mesh point: WPA3 mandates PMF for access points, a
-  mesh secures its peering with SAE and AMPE and wpa_supplicant leaves
-  PMF off there by default; that is a blue note instead)
-- 40 MHz Intolerant set by a BSS that runs 40 MHz in 2.4 GHz itself: it
-  pushes every neighbour down to 20 MHz and keeps the width (without
-  the 40 MHz the bit alone stays amber)
-- WPS with a PIN method and AP Setup Locked not set
-- WPS state "not configured"
-
-## Configuration changes and the bell
-
-What a beacon says about the following is the AP's configuration; it
-should stay as it is while the BSS runs:
-
-- the SSID, also hidden or not
-- channel, width, standard, spatial streams, the basic rates, beacon
-  interval, country
-- security (label, AKM, ciphers, PMF, pre-authentication), the RSNE
-  Override (and Override 2) with its AKM, cipher, PMF and SAE H2E
-- 802.11k/v/r with the mobility domain and FT over the DS
-- WPS (on or off, state, AP Setup Locked, methods)
-- the BSS colour, the DTIM period
-- Wi-Fi 7: the subchannels it punctures, the links it announces to
-  remove, its broadcast TWT schedule, whether it requires TWT, the MLD
-  address and links
-- power (Power Constraint, Transmit Power Envelope)
-- MBO's *association disallowed*, OWE transition and its partner,
-  Hotspot 2.0, Interworking with its network type
-- WMM admission control, 40 MHz Intolerant
-- a mesh point's gate, peering and authentication settings
-
-Load, stations, signal, buffered traffic and the clock are not: they
-change all the time and are left out.
-
-When the configuration changes, the notes column gets a `Δ` after the
-other markers, without a colour: a change is neither good nor bad, a
-channel can move after radar on a DFS channel, a colour after a
-collision, punctured subchannels with the load. The tooltip's CHANGES
-section lists them with the old value struck through, e.g. *channel
-~~36~~ → 52*, and the AP's restarts seen in its beacon timestamp with
-the uptime they ended. Only beacons are compared, probe responses carry
-more, and a new state counts once two beacons agree on it. `changed`
-in the filter finds them all.
-
-**Flapping.** A BSS that goes back to its previous state within ten
-minutes is *flapping*: one entry names the fields and counts the
-switches, updated while it goes on, instead of every field twice per
-switch; names that do not fit end in …. Switching an AP's configuration
-over (`wifi reload` on OpenWrt) often gives one: for a moment its
-beacons lack HT and VHT or show another security. Some APs do that on
-purpose, sending two kinds of beacon, and an AP that punctures
-dynamically does it all day; *mute* keeps them out of the bell.
-
-![CHANGES in the tooltip](images/25-changes-tooltip.png)
-
-The **bell** next to the snapshot button collects the changes of all
-BSSs:
-
-- **What it holds:** the last 64 changes since the sensor started, also
-  of networks that have left the table since, newest first (a flapping
-  entry moves up when it counts on); the time itself on hovering over
-  "… ago", e.g. *9:43:27 18.10.2026*.
-- **Unread count:** its number counts the entries not looked at yet in
-  this browser and follows on its own while the page is open; opening
-  the list, which scrolls, marks them read.
-- **Merged entries:** what one BSS changed at once, a new security
-  setting with its AKM, PMF and ciphers for instance, is one entry and
-  counts once, and so is the same change of several BSSIDs of one
-  device at once, a radio sending three SSIDs that switches its BSS
-  colour for instance: their SSIDs in the title, the first BSSID and
-  how many more, *mute* for all of them.
-- **Click to filter:** a click on an entry filters the network table to
-  its BSSID.
-- **Mute:** *mute* next to an entry, or the checkbox *notify about
-  changes* in the title line of the BSS's CHANGES section (click the
-  row to keep the tooltip open), keeps a BSS that changes by design out
-  of the bell. Its changes are still recorded and shown in the tooltip,
-  its `Δ` turns dim, and the list ends with the BSSs not notified, each
-  with *unmute*. The choice is kept on the sensor, for every viewer and
-  across restarts, up to 16 BSSs.
-
-![The bell's list](images/24-bell.png)
-
-A **snapshot** keeps the bell's list with the networks. Looking at it
-later the bell shows the list as it was, times counted back from the
-moment it was taken, without a count of unread ones, without *mute*,
-and marking nothing read; a snapshot from before the bell has none.

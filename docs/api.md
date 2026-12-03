@@ -16,12 +16,12 @@ and control characters are left out.
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /` | the web interface |
-| `GET /api/status` | mode, clock, timezone (`tz`, `dst`; `tzauto` 1 while it comes from the country codes, then `tzcc` the majority country, `tzccn` of `tzccof` BSSs, `tzccok` 0 when it has several timezones), addressing, client count |
+| `GET /api/status` | mode, clock, timezone, addressing, client count: [/api/status](#apistatus) |
 | `GET /api/live` | current channel, per-channel RSSI, counters, capture state |
 | `GET /api/plan` | the channel plan, so the browser keeps no copy, and the stored default plan (`def`) |
 | `GET /api/history?range=ms` | waterfall history |
 | `GET /api/changes` | the configuration changes of all BSSs, the last 64 since the start, newest first: `boot`, `seq` (the newest, also in `/api/status` as `cfgseq` with `boot`), `ver` (moves with every entry added or updated, in `/api/status` as `cfgver`), `changes` as `[number, seconds ago, BSSID, SSID, what, from, to]` |
-| `GET /api/watch?bssid=…&since=N` | the graphs of one BSS: starts recording it, or renews it, and answers the samples from number N on, `&stop=1` ends it (a kept one only with `&keep=0` as well); `&keep=1` keeps it without renewals and across restarts (in NVS), `&keep=0` ends that; `&csv=1` gives the samples as CSV; one not kept stops by itself 3 min after its last renewal, four at most at once. `{"ok":1,"keep":0,"step":5,"next":…,"first":…,"epoch":…,"up":…,"s":[[rssi min, avg, max, util %, stations, seen, beacons], …]}`: sample k covers the step from `epoch` (0 without a clock; `up`, seconds since boot, as well) + k × `step`; the RSSI 0 when no beacon came, util 255 and stations 65535 without a BSS Load element; `first` the oldest still held (24 h); `{"ok":0,"error":"too many graphs open"}` |
+| `GET /api/watch?bssid=…&since=N` | the graphs of one BSS: [/api/watch](#apiwatch) |
 | `GET /api/cfgmute?bssid=…&on=1` | keep a BSS's configuration changes out of the bell, `on=0` lets them in again; stored, up to 16 BSSs, listed in `/api/changes` as `muted` and marked `cfgmute` in `/api/networks` |
 | `GET /api/networks` | BSSIDs with full details, plus the 6 GHz list; the further fields under [Fields of /api/networks](#fields-of-apinetworks) |
 | `GET /api/clients` | stations with capabilities and roaming history |
@@ -33,7 +33,7 @@ and control characters are left out.
 | `GET /api/catalogclear` | empty the catalog and its pcap file |
 | `POST /api/snapshotimport?len=…&epoch=…&uptime=…&name=…` | put a snapshot back on the flash: a `multipart/form-data` upload of the file as Export gives it, without its `name`, which goes as an argument; it takes the next number. Answers `{"ok":1,"seq":…}` or `{"ok":0,"error":"…"}`. Over USB a `PUT` of the same URL, see [Transport over USB](#transport-over-usb) |
 | `GET /api/coredump` | the core dump the last crash left in flash, as the raw partition image (`wlanscout-coredump-<ELF>.bin`), 404 without one; `?erase=1` deletes it; decoding it: [Troubleshooting](tuning.md#troubleshooting) |
-| `GET /api/snapshot` | the snapshots on flash (`seq`, `epoch`, `uptime`, `bytes`, `name`) and `parts`, what one keeps; `?take=1` writes one now, `?get=seq` downloads one ([Formats](#formats)), `?del=seq` deletes it, `?rename=seq&name=…` names it (empty: no name), `?clear=1` deletes them all, `?parts=bits` sets what a snapshot keeps, stored; see [Settings and persistence](settings.md#snapshots) |
+| `GET /api/snapshot` | the snapshots on flash, take, download, delete, rename: [/api/snapshot](#apisnapshot) |
 | `POST /api/ota` | firmware update: a `multipart/form-data` upload of `wlanscout.ino.bin`, written into the other slot; answers `{"ok":1,"version":"…"}` and restarts, or `{"ok":0,"error":"…"}`. Over USB a `PUT /api/ota?len=…` with the bytes, see [Transport over USB](#transport-over-usb) |
 | `GET /api/otarollback` | restart into the firmware in the other slot |
 | `GET /api/reboot` | reboot with the same firmware; the event log names it *reboot on request* |
@@ -59,7 +59,8 @@ mode=wifi|ble|zb     switch the radio mode
 keepmode=0|1         start in the mode picked last, stored
 fast=0|1             standard or fast sweep
 capture=0|1          frame capture on or off
-capmask=<bits>       1 beacons, 2 probe requests, 4 assoc, 8 action/auth/deauth
+capmask=<bits>       1 beacons and probe responses, 2 probe requests,
+                     4 assoc, 8 action/auth/deauth (off by default)
 active=0|1           BLE active or passive scan
 zbscan=0|1           802.15.4 frame capture or energy sweep
 zbch=<n>|-1          lock 802.15.4 to a channel, -1 resumes the sweep
@@ -77,7 +78,9 @@ Capture filters:
 /api/pcap?src=ring|beacons|assoc  one buffer only
 /api/pcap?src=versions            the beacon versions (not in "all")
 /api/pcap?src=ble[&ta=..]         BLE advertisements, a file of its own
-/api/pcap?ta=AA:BB:CC:DD:EE:FF    only frames sent by this address
+/api/pcap?ta=AA:BB:CC:DD:EE:FF    only frames sent by this address; for a NAN
+                                  cluster or an ad-hoc network's BSSID the
+                                  frames naming it in Addr3, from every member
 /api/pcap?limit=1                 only the newest match
 
 /api/pcapclear                    all buffers
@@ -96,9 +99,14 @@ has the same key.
 
 - `clocks` `[frames of one beacon timer, of a second, switches between them, µs apart]` once a second timer is seen
 - `dtim` `[DTIM period, group traffic buffered, stations with frames waiting]` from the TIM
+- `ibssm` `[[address, channel, RSSI, seconds ago, 1 for the one shown], …]` the members of an ad-hoc network (`ibss` 1) heard within the network timeout; the row shows that member's beacons, the one this sensor hears best
 - `ptsf` `[probe responses with timestamp 0, with one]` once one has 0
-- `camkit` the status text of a wireless camera kit
-- `uuid` the device UUID a LANCOM AP sends (00:A0:57 type 4)
+- `camkit` the status text of a wireless camera kit (stations too)
+- `uuid` the device UUID a LANCOM AP sends (00:A0:57 type 4; stations too)
+- what a device says about itself, the same for a station from its probe and association requests (stations too): `apname` the name from Cisco's 133 or 00:0C:42, Mist or LANCOM, `vfw` a firmware version (00:30:1A type 1), `wpsname` the WPS device name, `wpsdev` `[manufacturer, model name, model number]` from WPS, `p2p` `[device capability, group capability, device name]` from Wi-Fi Direct, `wfd` the Wi-Fi Display device information, `hp` `[model, model number]` from HP's element, `acc` `[name, manufacturer, model]` from the Apple Device IE
+- `uavg` `[1 min, 5 min, 15 min]` the BSS Load's channel utilisation in % averaged like the Linux load average (exponentially, by the time between beacons), since the first beacon with the element
+- `uover` seconds the utilisation has been at 40 % or more, through 70 % without starting anew; dips below under 30 s do not end it; only while it is at 40 % or more
+- `mband` `[band ID, operating class, channel, BSSID, beacon interval TU]` from the Multi-band element (158): the same AP on another band for Fast Session Transfer; band 5 is 60 GHz (802.11ad), which wins over others
 - `center2` the second segment's centre channel of an 80+80 MHz BSS
 - `eht` `[width MHz, centre channel, bitmap of the 20 MHz subchannels left out, lowest first]` from the EHT Operation element
 - `ehtcap` `[EHT MAC capabilities, first EHT PHY octet, 4096-QAM 0/1]` (stations too)
@@ -111,7 +119,7 @@ has the same key.
 - `vhtcap` VHT Capabilities detail in 5 GHz, 1 MU beamformer, 2 MU beamformee, 4 SU beamformer, 8 SU beamformee, 16 256-QAM, 32 read (stations too)
 - `btwt` `[[ID, recommendation (4 restricted TWT), interval µs, duration µs], …]` the broadcast schedules of the TWT element
 - `mdid` `[Mobility Domain ID, FT Capability and Policy]` with 802.11r (a station: the ID it asked for)
-- `pdt` `[category, subcategory]` the WSC Primary Device Type from WPS or the P2P Device Info (7/1 a TV, 3 a printer; subcategory 0 when not the Wi-Fi Alliance's)
+- `pdt` `[category, subcategory]` the WSC Primary Device Type from WPS or the P2P Device Info (7/1 a TV, 3 a printer; subcategory 0 when not the Wi-Fi Alliance's; stations too)
 - `sec` `"Wi-Fi Direct"` for a Wi-Fi Direct device in its Listen state (SSID `DIRECT-`, Privacy bit, no RSN), not WEP
 - `vblk` 28 or 36 when `vendor` came from an IEEE MA-M or MA-S/IAB block rather than a 24-bit OUI (stations too, also in the export)
 - `xbox` 1 for an Xbox's link to its controllers (no SSID, Privacy without RSN, Microsoft's Network Cost element with 12 octets), `sec` `"Xbox Wireless"`
@@ -134,6 +142,70 @@ has the same key.
 - `loop` (`win` and `boot`: `[longest loop() round µs, longest request µs, its path, highest management queue fill]`, `queue` its capacity, `givenup` `[answers given up since the start, seconds since the last, its client]`)
 - `pcap` the capture stores: the ring's keys bare (`count`, `bytes`, `mem`, `max`, `total`, `dropped`), the association ring's with `assoc`, the beacon versions' with `bv`, the BLE log's with `ble`; `beacons`, `beaconslots`, `blehits`
 - `watch` (the graphs recorded: `[bssid, kept, epoch of the first sample or 0, its uptime, samples held]`)
+
+## /api/status
+
+Mode, clock, addressing and client count, and the timezone:
+
+- `boardid` the board the build is for (`kit`, `xiao`) and `ota` 1
+  when the page can write an update, so the page checks for new
+  firmware at start (from 3.2.1; before only in `/api/system`)
+
+- `tz` the offset from UTC in minutes, standard time, and `dst` the
+  daylight saving rule (see `tz=` and `dst=` on `/api/mode`)
+- `tzauto` 1 while the offset comes from the country codes; then
+  `tzcc` the majority country, `tzccn` of `tzccof` BSSs, and `tzccok`
+  0 when that country has several timezones
+- `cfgseq` and `cfgver` with `boot`, the newest entry and the version
+  of `/api/changes`, so the page asks for the changes only when they
+  moved
+
+## /api/watch
+
+`GET /api/watch?bssid=…&since=N` records the graphs of one BSS. The
+first call starts recording, each further call renews it and answers
+the samples from number N on. One not kept stops by itself 3 min after
+its last renewal; four at most run at once.
+
+```
+&stop=1      end it (a kept one only with &keep=0 as well)
+&keep=1      keep it without renewals and across restarts (in NVS)
+&keep=0      end keeping
+&csv=1       the samples as CSV
+```
+
+The answer:
+
+```
+{"ok":1,"keep":0,"step":5,"next":…,"first":…,"epoch":…,"up":…,
+ "s":[[rssi min, avg, max, util %, stations, seen, beacons], …]}
+```
+
+- sample k covers the step from `epoch` + k × `step`; `epoch` is 0
+  without a clock, `up` gives the same start in seconds since boot
+- the RSSI is 0 when no beacon came; util 255 and stations 65535
+  without a BSS Load element
+- `first` the oldest sample still held (24 h)
+- `{"ok":0,"error":"too many graphs open"}` when four already run
+
+## /api/snapshot
+
+`GET /api/snapshot` lists the snapshots on flash (`seq`, `epoch`,
+`uptime`, `bytes`, `name`) and `parts`, what one keeps. What they are
+for: [Settings and persistence](settings.md#snapshots); the file:
+[Formats](#formats).
+
+```
+?take=1                  write one now
+?get=seq                 download one
+?del=seq                 delete one
+?rename=seq&name=…       name one (empty: no name)
+?clear=1                 delete them all
+?parts=bits              set what a snapshot keeps, stored
+```
+
+A snapshot goes back onto the flash with `POST /api/snapshotimport`,
+see the table above.
 
 ---
 
@@ -219,8 +291,9 @@ different from the endpoints the web interface uses:
 
 - every timestamp is **absolute UTC epoch seconds**, not an age, because
   ages from different sensors cannot be lined up
-- the sensor identifies itself by its Ethernet MAC, which is stable
-  across reboots, plus an optional name stored in NVS
+- the sensor identifies itself by a MAC address that is stable across
+  reboots, the W5500's or, without one, one derived from the chip's,
+  plus an optional name stored in NVS
 - sections and a `since` cut-off keep the document small enough to poll
   often
 
@@ -244,7 +317,7 @@ Structure:
 ```json
 {
   "schema": 1,
-  "sensor": { "id": "…", "name": "hall-north", "ip": "…", "fw": "3.0.0",
+  "sensor": { "id": "…", "name": "hall-north", "ip": "…", "fw": "3.2.1",
               "uptime": 8421, "time": 1790000000, "clock": 2, "mode": 0 },
   "scan":    { "selected": 33, "plan": 11, "fast": 1, "dwell": 120,
                "sweeps": 4213, "channels": [1, 5, 9, …] },

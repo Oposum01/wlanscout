@@ -24,8 +24,6 @@ void logRewrite()
     if (!catalogFsOk || eventLog == nullptr)
         return;
 
-    FLASH_TIMED("event log rewrite");
-
     File f = LittleFS.open(LOG_TMP, "w");
 
     if (!f)
@@ -58,8 +56,6 @@ void logPersist(const struct LogEntry &e)
         logRewrite();
         return;
     }
-
-    FLASH_TIMED("event log entry");
 
     File f = LittleFS.open(LOG_FILE, "a");
 
@@ -274,8 +270,6 @@ void catalogSave()
 
     if (!catalogFsOk)
         return;
-
-    FLASH_TIMED("catalog save");
 
     // Written aside and renamed, so a power cut keeps the old one
     File f = LittleFS.open(CATALOG_TMP, "w");
@@ -612,7 +606,16 @@ static const uint32_t reviewedVendor[] = {
     // 01 01 and zeros; Arlo's type 0, one zero octet; 02:4D:52
     // type 1, a locally administered "OUI", five octets. Meraki
     // still names the maker and Qualcomm the chip under BEST GUESS
-    0x00180A05, 0x8CFDF002, 0xA4116200, 0x024D5201
+    0x00180A05, 0x8CFDF002, 0xA4116200, 0x024D5201,
+
+    // .233's catalog (November 2026): Apple's type 14 in iPhone
+    // hotspots' beacons, 00 01 04 03 00 00 00 on all three; Sonos'
+    // type 16 in a speaker's association request, 01 02 0F 02 1C
+    // 02; 02:4D:52 type 2 from an 8Devices mesh node, five octets,
+    // beside its type 1 above, a locally administered "OUI"; Open Mesh's
+    // type 1 in its mesh nodes' probe requests, the node's own base
+    // MAC, which adds nothing. Described nowhere, or of no use
+    0x0017F20E, 0x000E5810, 0x024D5202, 0xAC867401
 };
 
 bool vendorDecoded(uint32_t key)
@@ -747,8 +750,6 @@ void catalogWriteFrame(const struct MgmtFrameCopy &entry)
     if (!catalogFsOk)
         return;
 
-    FLASH_TIMED("catalog frame");
-
     bool fresh = !LittleFS.exists(CATALOG_PCAP);
 
     File f = LittleFS.open(CATALOG_PCAP, "a");
@@ -812,9 +813,8 @@ void catalogWriteFrame(const struct MgmtFrameCopy &entry)
 /*
  * Whether an element has a length the standard allows. Some
  * devices put content of their own under standard element
- * numbers; from the first such element on, nothing in that frame
- * can be trusted to be what its number says, so the catalog takes
- * nothing more from it. Only elements with a fixed length are
+ * numbers; nothing in such a frame can be trusted to be what its
+ * number says, so the catalog takes nothing from it. Only elements with a fixed length are
  * checked, Neighbor Report (52) for its minimum, also the FH and
  * CF Parameter Sets (2, 4) the sensor does not read otherwise.
  */
@@ -851,7 +851,9 @@ bool elementLengthOk(uint8_t id, int len)
 
 /*
  * Whether the elements of a frame hang together: none of a length
- * the standard does not allow, one SSID. A beacon or probe
+ * the standard does not allow, one SSID (a second one is a frame
+ * filled up with zeros, seen from a phone: hundreds of empty
+ * elements 0 with a stray FH and CF Parameter Set among them). A beacon or probe
  * response that fails is broken past the FCS check (a PAX9500
  * sent one with an "element 24" and a configuration of garbage)
  * and is not parsed. A station's frames are, some put content of
@@ -866,11 +868,17 @@ bool elementsPlausible(const uint8_t *ies, int ieLength)
         uint8_t id  = ies[pos];
         uint8_t len = ies[pos + 1];
 
-        if (pos + 2 + len > ieLength)
-            break;
-
+        /*
+         * Checked before the end: a capture cut short leaves the
+         * last element's header as it was, so one running past the
+         * end with a wrong length or as a second SSID is garbage
+         * too (a beacon with the end of its WMM element sent twice)
+         */
         if (!elementLengthOk(id, len) || (id == 0 && ssidSeen))
             return false;
+
+        if (pos + 2 + len > ieLength)
+            break;
 
         if (id == 0)
             ssidSeen = true;
@@ -913,6 +921,16 @@ bool catalogScan(const uint8_t *frame, int length, uint8_t channel,
 
     int ieLength = length - offset;
 
+    /*
+     * Nothing from a frame whose elements do not hang together: a
+     * frame of a test pattern (00 01 02 ... 09 over and over, as
+     * "element 8" and "element 9") or a beacon with the end of its
+     * WMM element sent twice (an empty "element 164", then a second
+     * SSID) is no find, and where the garbage starts cannot be told
+     */
+    if (!elementsPlausible(ies, ieLength))
+        return false;
+
     char ssid[33] = "";
 
     int ssidLen = 0;
@@ -936,8 +954,6 @@ bool catalogScan(const uint8_t *frame, int length, uint8_t channel,
     // Length of the element before, for Fragment elements
     int before = 0;
 
-    bool ssidSeen = false;
-
     while (pos + 2 <= ieLength)
     {
         uint8_t id  = ies[pos];
@@ -946,24 +962,6 @@ bool catalogScan(const uint8_t *frame, int length, uint8_t channel,
         // Cut off by the capture, nothing reliable from here on
         if (pos + 2 + len > ieLength)
             break;
-
-        // Not the element its number says, nor what follows
-        if (!elementLengthOk(id, len))
-            break;
-
-        /*
-         * A frame carries one SSID element; a second one is a
-         * frame filled up with zeros (seen from a phone: hundreds
-         * of empty elements 0 with a stray FH and CF Parameter Set
-         * among them), nothing in it can be trusted
-         */
-        if (id == 0)
-        {
-            if (ssidSeen)
-                break;
-
-            ssidSeen = true;
-        }
 
         const uint8_t *body = ies + pos + 2;
 

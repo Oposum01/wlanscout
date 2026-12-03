@@ -359,3 +359,26 @@ def test_cckm_is_known_and_counts_as_802_1x():
 
     rsn = src[src.index("// CCKM roams within an 802.1X network"):]
     assert "info.eap = true;" in rsn[:200]
+
+
+def test_233_november_catalog_reviewed():
+    """Apple 14, Sonos 16, 02:4D:52 type 2 and Open Mesh 1 are no
+    longer catalogued, nor element 118 Mesh Channel Switch
+    Parameters: the switch itself comes with the CSA element."""
+    from sketch import sketch_text
+
+    src = sketch_text()
+    reviewed = src[src.index("static const uint32_t reviewedVendor[]"):]
+    reviewed = reviewed[:reviewed.index("};")]
+
+    for key in ["0x0017F20E", "0x000E5810", "0x024D5202", "0xAC867401"]:
+        assert key in reviewed
+
+    passed = src[src.index("static const uint8_t passedIes[]"):]
+    passed = passed[:passed.index("};")]
+    assert " 118," in passed
+
+
+def test_233_november_vendor_names(opened):
+    assert opened.js("[0x0017F20E, 0x000E5810].map(vendorIeName)") == [
+        "Apple proprietary", "Sonos proprietary"]

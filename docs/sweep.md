@@ -105,11 +105,14 @@ tool gets wrong.
 6 GHz cannot be received at all. Those networks appear only through the
 Reduced Neighbor Report element in 2.4 and 5 GHz beacons, which is how
 clients discover them without scanning the band. The list under the
-network table names the AP that announced each one, with its SSID and
-channel. An entry stays a minute after the last announcement, as long
-as the network table keeps an AP. That table drops one sooner when its
-250 slots are full in a dense area; the entry keeps the announcing
-AP's name and channel for that, and marks it *(gone)*.
+network table names the APs that announce each one, with SSID and
+channel: a device usually announces its 6 GHz BSS from its 2.4 and its
+5 GHz BSS alike, both on one line under its name. When they give different widths, the
+width column adds them in brackets and the tooltip names each one's.
+An entry stays a minute after the last announcement, as long as the
+network table keeps an AP. That table drops one sooner when its 250
+slots are full in a dense area; the entry keeps the announcing AP's
+name and channel for that, and marks it *(gone)*.
 
 In the tooltip, every AP has a **6 GHz** row in RADIO with
 each 6 GHz BSS it announces (channel, width, BSSID, co-located, and the

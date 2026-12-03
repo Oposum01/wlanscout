@@ -443,7 +443,7 @@ void sendExportJSON()
             outNum(e.psd);
 
             outStr(",\"reporter\":");
-            outMac(e.reporter);
+            outMac(e.reps[e.latest].bssid);
 
             outStr(",\"seen\":");
             outNum(EPOCH_OF(e.lastSeen));

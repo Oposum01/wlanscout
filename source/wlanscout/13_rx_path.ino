@@ -114,32 +114,6 @@ volatile uint8_t dataRead  = 0;
 volatile uint32_t mgmtDrops = 0;
 volatile uint32_t dataDrops = 0;
 
-/*
- * For the heap probe: frames handed to the callback by kind, and
- * the longest the callback took, so a snapshot says how many frames
- * came in just before and whether the callback kept up.
- */
-volatile uint32_t cbMgmtFrames = 0;
-volatile uint32_t cbDataFrames = 0;
-volatile uint32_t cbCtrlFrames = 0;
-volatile uint32_t cbMaxUs      = 0;
-volatile uint32_t cbTotalUs    = 0;
-
-/*
- * Frames that came with the channel before the last switch, and how
- * long after the switch the latest of them came (cbChannel and
- * cbSwitchUs, set in switchChannel())
- */
-volatile uint32_t cbStaleFrames = 0;
-
-/*
- * Frames whose end-of-reception state says failed. The C5 has this
- * second state next to rx_state; which of the two marks a bad FCS is
- * not documented, so the test build counts both.
- */
-volatile uint32_t cbRxEndBad = 0;
-volatile uint32_t cbStaleMaxUs  = 0;
-
 uint8_t mgmtQueueFill()
 {
     return (mgmtWrite + MGMT_QUEUE_SIZE - mgmtRead) % MGMT_QUEUE_SIZE;
@@ -176,30 +150,13 @@ uint8_t IRAM_ATTR rxRateOf(unsigned bbFormat, unsigned rate)
     return RX_RATE_UNKNOWN;
 }
 
-void IRAM_ATTR wifiPromiscuousFrame(void *buf,
-                                    wifi_promiscuous_pkt_type_t type)
+void IRAM_ATTR wifiPromiscuousCallback(void *buf,
+                                       wifi_promiscuous_pkt_type_t type)
 {
     if (buf == nullptr)
         return;
 
     wifi_promiscuous_pkt_t *pkt = (wifi_promiscuous_pkt_t *)buf;
-
-    if (type == WIFI_PKT_MGMT)
-        cbMgmtFrames += 1;
-    else if (type == WIFI_PKT_DATA)
-        cbDataFrames += 1;
-    else if (type == WIFI_PKT_CTRL)
-        cbCtrlFrames += 1;
-
-    if (cbChannel != 0 && pkt->rx_ctrl.channel != cbChannel)
-    {
-        uint32_t after = (uint32_t)(esp_timer_get_time() - cbSwitchUs);
-
-        cbStaleFrames += 1;
-
-        if (after > cbStaleMaxUs)
-            cbStaleMaxUs = after;
-    }
 
     /*
      * Drop frames that failed the FCS.
@@ -212,22 +169,11 @@ void IRAM_ATTR wifiPromiscuousFrame(void *buf,
      *
      * rx_state is 0 when the frame was received cleanly.
      */
-#if HEAP_PROBE_RX_ALL && CONFIG_SOC_WIFI_MAC_VERSION_NUM == 3
-    if (pkt->rx_ctrl.rxend_state != 0)
-        cbRxEndBad += 1;
-#endif
-
     if (pkt->rx_ctrl.rx_state != 0)
     {
         fcsErrors += 1;
         return;
     }
-
-#if HEAP_PROBE_RX_ALL
-    // Counted above for the probe only; the channel load stays as it was
-    if (type == WIFI_PKT_CTRL)
-        return;
-#endif
 
     if (type == WIFI_PKT_MGMT ||
         type == WIFI_PKT_DATA ||
@@ -434,22 +380,6 @@ void IRAM_ATTR wifiPromiscuousFrame(void *buf,
     mgmtWrite = next;
 }
 
-// The callback the driver calls, timed for the heap probe (cbMaxUs)
-void IRAM_ATTR wifiPromiscuousCallback(void *buf,
-                                       wifi_promiscuous_pkt_type_t type)
-{
-    int64_t start = esp_timer_get_time();
-
-    wifiPromiscuousFrame(buf, type);
-
-    uint32_t us = (uint32_t)(esp_timer_get_time() - start);
-
-    cbTotalUs += us;
-
-    if (us > cbMaxUs)
-        cbMaxUs = us;
-}
-
 // ============================================================
 // Process queues
 // ============================================================
@@ -542,9 +472,11 @@ void pcapStore(const struct MgmtFrameCopy &entry)
      * in the ring: they are rare and they are what reveals a
      * hidden SSID.
      */
-    if (subtype == 8 && beaconSlots != nullptr && entry.length >= 16)
+    if (subtype == 8 && beaconSlots != nullptr && entry.length >= 22)
     {
-        const uint8_t *ta = &entry.data[10];
+        // A NAN cluster's beacons under its cluster ID, as listed
+        const uint8_t *ta = isNanCluster(&entry.data[16])
+                          ? &entry.data[16] : &entry.data[10];
 
         int      idx      = -1;
         int      freeSlot = -1;

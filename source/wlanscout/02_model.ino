@@ -364,7 +364,51 @@ struct DroneInfo
     uint32_t at;                // millis of the last message pack
 };
 
-struct WiFiNetwork
+/*
+ * What a device says about itself in its elements, mostly vendor
+ * ones: names, maker, model, firmware, device type. APs send them in
+ * beacons and probe responses, stations in probe and association
+ * requests; parseDeviceIds() reads them for both. Each is kept from
+ * the last frame that had it.
+ */
+struct DeviceIds
+{
+    char     apName[33];         // Cisco 133, MikroTik, Mist or LANCOM name
+    char     vendorFirmware[64]; // firmware version, 00:30:1A type 1
+    uint8_t  lancomUuid[16];     // LANCOM's device UUID, zeros none
+    char     camKit[41];         // camera kit status text, 30:FF:83 type 104
+
+    /*
+     * Apple Device IE, vendor element 00:A0:40 type 0: sent by
+     * accessories made for Apple devices, car head units with
+     * wireless CarPlay for instance. Name, manufacturer and model
+     * as the accessory gives them; acc is set once one was seen.
+     */
+    bool     acc;
+    char     accName[33];
+    char     accMaker[25];
+    char     accModel[25];
+
+    // Wi-Fi Direct (P2P) and Wi-Fi Display, 50:6F:9A types 9 and 10
+    bool     p2pSeen;
+    uint8_t  p2pDevCap;
+    uint8_t  p2pGroupCap;
+    char     p2pName[33];
+    int32_t  wfdInfo;            // WFD Device Information, -1 none
+
+    uint16_t pdtCat;             // WSC Primary Device Type, 0 none
+    uint16_t pdtSub;             //   and its subcategory (WFA OUI)
+
+    char     wpsName[33];        // WPS Device Name (0x1011)
+    char     wpsMaker[33];       // WPS Manufacturer (0x1021)
+    char     wpsModel[33];       // WPS Model Name (0x1023)
+    char     wpsModelNo[33];     // WPS Model Number (0x1024)
+
+    char     hpModel[33];        // HP printers, 08:00:09 type 0
+    char     hpNumber[13];
+};
+
+struct WiFiNetwork : DeviceIds
 {
     bool     valid;
     uint8_t  bssid[6];
@@ -603,17 +647,6 @@ struct WiFiNetwork
     uint8_t  iwLen;
 
     /*
-     * Apple Device IE, vendor element 00:A0:40 type 0: sent by
-     * accessories made for Apple devices, car head units with
-     * wireless CarPlay for instance. Name, manufacturer and model
-     * as the accessory gives them; acc is set once one was seen.
-     */
-    bool     acc;
-    char     accName[33];
-    char     accMaker[25];
-    char     accModel[25];
-
-    /*
      * Smaller things an AP may send, see parseApExtras(). Each is
      * kept from the last frame that had it.
      */
@@ -622,23 +655,30 @@ struct WiFiNetwork
     uint16_t quietDuration;      // TU
     uint16_t quietOffset;        // TU after the beacon
     int16_t  mptInterval;        // Measurement Pilot (66), -1 none
+
+    // Multi-band (158): a BSS of the same AP on another band, for
+    // Fast Session Transfer; 60 GHz (802.11ad) preferred, see
+    // parseMultiBand()
+    bool     mbSeen;
+    uint8_t  mbBand;             //   band ID, 5 is 60 GHz
+    uint8_t  mbClass;            //   operating class
+    uint8_t  mbChannel;
+    uint8_t  mbBssid[6];
+    uint16_t mbInterval;         //   its beacon interval, TU
     bool     ibss;               // capability bit 1: ad-hoc, no AP
+    uint8_t  ibssShown[6];       //   the member whose beacons it shows
     int32_t  atimWindow;         // IBSS Parameter Set (6), TU, -1 none
     uint8_t  aac[26];            // BSS Available Admission Cap. (67)
     uint8_t  aacLen;
     bool     beaconProt;         // MME (76) or ext. capability 84
     uint8_t  advProto[4];        // Advertisement Protocol IDs (108)
     uint8_t  advProtoCount;
-    char     apName[33];         // Cisco 133, MikroTik, Mist or LANCOM name
-    char     vendorFirmware[64]; // firmware version, 00:30:1A type 1
-    uint8_t  lancomUuid[16];     // LANCOM's device UUID, zeros none
-    char     camKit[41];         // camera kit status text, 30:FF:83 type 104
     int8_t   acmMask;            // WMM ACM per AC, bit = ACI, -1 none
 
     /*
      * Wi-Fi Alliance elements, see parseWfaElements(): the RSNE
-     * and RSNXE Override for newer clients, P2P and Wi-Fi Display,
-     * MBO-OCE. And an HP printer's model from HP's element.
+     * and RSNXE Override for newer clients, MBO-OCE, NAN. P2P and
+     * Wi-Fi Display are in DeviceIds.
      */
     bool     ovrSeen;
     char     ovrAkm[64];
@@ -647,31 +687,18 @@ struct WiFiNetwork
     bool     ovrH2E;             // RSNXE Override: SAE hash-to-element
     bool     wfaCapaSeen;        // Wi-Fi Alliance Capabilities
     uint8_t  wfaCapa;            // its first octet, WFA_CAPA_*
-    bool     p2pSeen;
-    uint8_t  p2pDevCap;
-    uint8_t  p2pGroupCap;
-    char     p2pName[33];
-    uint16_t pdtCat;             // WSC Primary Device Type, 0 none
-    uint16_t pdtSub;             //   and its subcategory (WFA OUI)
-    int32_t  wfdInfo;            // WFD Device Information, -1 none
     bool     mboSeen;
     uint8_t  mboCap;             // AP Capability Indication
     uint8_t  mboDisallowed;      // Association Disallowed reason, 0 none
     int16_t  oceCtrl;            // OCE Capability Indication, -1 none
     uint8_t  mboNpc[8];          // non-preferred channels
     uint8_t  mboNpcCount;
-    char     hpModel[33];
-    char     hpNumber[13];
     int16_t  nanPref;            // NAN Master Indication, -1 none
     uint8_t  nanRandom;          //   and its random factor
     int16_t  nanAmPref;          // NAN Cluster: anchor master's, -1 none
     uint8_t  nanAmRandom;
     uint8_t  nanHops;            // hops to the anchor master, 0 it is
 
-    char     wpsName[33];        // WPS Device Name (0x1011)
-    char     wpsMaker[33];       // WPS Manufacturer (0x1021)
-    char     wpsModel[33];       // WPS Model Name (0x1023)
-    char     wpsModelNo[33];     // WPS Model Number (0x1024)
     int16_t  omn;                // Operating Mode Notification, -1 none
 
     /*
@@ -700,6 +727,16 @@ struct WiFiNetwork
     // BSS Load (IE 11), -1 when absent
     int16_t  stations;
     int16_t  channelUtil;
+
+    // Load at or above LOAD_OVER_PCT since (millis, 0 = not); below
+    // it since, while that is shorter than LOAD_UNDER_MS
+    uint32_t loadOverSince;
+    uint32_t loadUnderSince;
+
+    // Channel utilisation averaged over 1, 5 and 15 min like the
+    // Linux load average, as of loadAvgAt (millis, 0 = none yet)
+    float    loadAvg[3];
+    uint32_t loadAvgAt;
 
     uint16_t beaconInterval;
     char     country[4];
@@ -780,6 +817,31 @@ struct WiFiNetwork
 
 WiFiNetwork *networks = nullptr;      // PSRAM, see allocateTables()
 
+/*
+ * The members of ad-hoc networks (IBSS) as heard. Each station of
+ * one sends beacons under the same BSSID from its own address, and
+ * one BSSID can be in use on several channels at once (Open Mesh's
+ * backbone cell 02:CA:FE:CA:CA:40 on 1, 11 and 44, three cells in
+ * truth). The row shows one member's beacons, picked by how well
+ * this sensor hears it (ibssShows()): the members are equals, none
+ * leads the cell. Every member is kept here for the tooltip.
+ */
+#define IBSS_MEMBERS  16
+#define IBSS_SHOWN_MS 30000     // the shown one unheard this long: any takes over
+#define IBSS_SHOWN_DB 6         // or another this much stronger
+
+struct IbssMember
+{
+    bool     valid;
+    uint8_t  bssid[6];
+    uint8_t  mac[6];
+    uint8_t  channel;
+    int8_t   rssi;
+    uint32_t lastSeen;          // millis()
+};
+
+IbssMember ibssMembers[IBSS_MEMBERS];
+
 // ============================================================
 // Observed stations
 //
@@ -790,7 +852,7 @@ WiFiNetwork *networks = nullptr;      // PSRAM, see allocateTables()
 // peer = Addr3, the address behind the AP.
 // ============================================================
 
-struct ClientEntry
+struct ClientEntry : DeviceIds
 {
     bool     valid;
     bool     associated;
@@ -1135,6 +1197,18 @@ extern uint16_t bootCount;
 
 bool logLoaded      = false;   // the file is read, appends go there
 
+#define SIXG_REPORTERS 4
+
+struct SixReporter
+{
+    bool     valid;
+    uint8_t  bssid[6];
+    char     ssid[33];
+    uint8_t  channel;
+    uint8_t  opClass;
+    uint32_t lastSeen;
+};
+
 struct SixGhzBss
 {
     bool     valid;
@@ -1147,11 +1221,12 @@ struct SixGhzBss
     bool     coLocated;
     bool     unsolicited;
     int8_t   psd;              // 127 = not reported
-    uint8_t  reporter[6];
-    // Name and channel of the reporting AP when it last reported:
-    // it may leave the network table well before this entry does
-    char     reporterSsid[33];
-    uint8_t  reporterChannel;
+    // The APs announcing it, often one per band of the same device.
+    // Name and channel as they last reported, since an AP may leave
+    // the network table well before this entry does; the operating
+    // class too, which two of them may give differently.
+    SixReporter reps[SIXG_REPORTERS];
+    uint8_t  latest;           // the reps[] slot that reported last
     char     ssid[33];
     uint32_t lastSeen;
     uint32_t reports;

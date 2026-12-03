@@ -2,10 +2,11 @@
 
 **A passive 802.11 survey sensor, with BLE and 802.15.4.**
 
-A passive 2.4 and 5 GHz survey tool on an ESP32-C5 with W5500 Ethernet.
-It sweeps the band in promiscuous mode, decodes 802.11 management
-frames, and serves a self-contained web interface over Ethernet, or
-without Ethernet to a phone on its USB-C port. The
+A passive 2.4 and 5 GHz survey tool on an ESP32-C5 board. It sweeps
+the band in promiscuous mode, decodes 802.11 management frames, and
+serves a self-contained web interface: over a W5500 Ethernet module to
+any browser, or to a phone on its USB-C port
+([three ways to build it](#three-ways-to-build-it)). The
 `+` stands for the two other protocols: the same radio also scans
 Bluetooth Low Energy advertisements and IEEE 802.15.4, one mode at a
 time.
@@ -13,7 +14,7 @@ time.
 Everything runs on the device. No cloud, no app store, no external
 dependencies beyond the Arduino core.
 
-![firmware](https://img.shields.io/badge/firmware-3.0.0-blue)
+![firmware](https://img.shields.io/badge/firmware-3.2.1-blue)
 ![licence](https://img.shields.io/badge/licence-GPL--2.0--only_+_linking_exception-blue)
 
 ![Wi-Fi overview](docs/images/01-wifi-overview.png)
@@ -22,7 +23,7 @@ dependencies beyond the Arduino core.
   stations on every AP and a graph of which client is on which AP; next
   to them an RSSI spectrum per channel with its average, the highest
   level seen (max-hold) and a waterfall history
-  - **Anomaly hints** — misconfigurations and oddities per BSS, from a
+  - **[Anomaly hints](docs/anomalies.md)** — misconfigurations and oddities per BSS, from a
     missing Country element to SAE without PMF, and configuration
     changes of a running AP with the old value
   - **Wi-Fi 7 multi-link** — AP and station MLDs, decoded from beacons
@@ -75,157 +76,122 @@ More on the motivation, the intended use and related tools in
 
 ---
 
-## Hardware
+## Three ways to build it
 
-- **Waveshare ESP32-C5-WIFI6-KIT** with **16 MB flash** and **8 MB
-  PSRAM** ([this one](https://www.amazon.de/dp/B0GDFY22Q1) was used).
-  PSRAM is required: boards without it, such as the ESP32-C5-Mini, do
-  not run this firmware. The **Seeed Studio XIAO ESP32-C5** (8 MB flash,
-  8 MB PSRAM) takes the [XIAO build](docs/hardware.md#xiao-build):
-  everything but Ethernet, over USB only
-- **W5500 Ethernet module** on SPI (SCLK 23, MOSI 24, MISO 25, CS 26,
-  RST 4; [this one](https://www.amazon.de/dp/B0FB94KPVT) was used) — or none, for the board on a phone over USB
-- optional **3D-printed cases** in [`3d-printed-housing/`](3d-printed-housing/):
-  one for both boards, and a MagSafe case for the board alone on the
-  back of a phone, also as a variant for the XIAO ESP32-C5, see
-  [Hardware](docs/hardware.md#enclosure)
+The same firmware runs in three set-ups. Pick one first; everything
+below is sorted by it.
 
-Wiring, memory and Ethernet cabling in [Hardware](docs/hardware.md).
+| | **Ethernet sensor** | **Phone sensor** | **XIAO phone sensor** |
+|---|---|---|---|
+| | <img src="docs/images/40-variant-ethernet.jpg" width="260" alt="The Waveshare ESP32-C5-WIFI6-KIT with the W5500 in its case, lid off"> | <img src="docs/images/41-variant-phone.jpg" width="260" alt="The Waveshare ESP32-C5-WIFI6-KIT in its MagSafe case on the back of a phone, lid off"> | <img src="docs/images/42-variant-xiao.jpg" width="260" alt="The Seeed Studio XIAO ESP32-C5 in its MagSafe case, open, the FPC antenna in the lid"> |
+| for | leaving it in place, unattended for days | walking around with a phone | the same, smaller |
+| board | Waveshare [ESP32-C5-WIFI6-KIT](https://docs.waveshare.com/ESP32-C5-WIFI6-KIT) | Waveshare [ESP32-C5-WIFI6-KIT](https://docs.waveshare.com/ESP32-C5-WIFI6-KIT) | [Seeed Studio XIAO ESP32-C5](https://www.seeedstudio.com/Seeed-Studio-XIAO-ESP32C5-p-6609.html) |
+| plus | W5500 Ethernet module, 7 short Dupont wires | a short USB-C cable | a short USB-C cable and an antenna on its u.FL connector |
+| looked at | in any browser on the network | in Chrome on the phone, over USB | in Chrome on the phone, over USB |
+| power | USB-C power supply | the phone | the phone |
+| case | [`esp32c5_w5500_v31`](3d-printed-housing/) | [`esp32-c5-magsafe-case-v7`](3d-printed-housing/), MagSafe | [`xiao_c5_case-v3`](3d-printed-housing/), MagSafe |
 
-![The Ethernet sensor in its case, closed and open](docs/images/02-hardware.jpg)
+The phone sensors show everything the Ethernet sensor shows. The
+Waveshare ESP32-C5-WIFI6-KIT can switch between both: with the W5500 wired up it
+is an Ethernet sensor, plugged into a phone it is a phone sensor, with
+the same firmware.
+
+**PSRAM is required.** Both boards carry 8 MB; C5 boards without it,
+such as the ESP32-C5-Mini, do not run this firmware. Check the part
+number before ordering.
+
+### What to buy
+
+- **Waveshare ESP32-C5-WIFI6-KIT** with 16 MB flash and 8 MB PSRAM
+  (N16R8; [this one](https://www.amazon.de/dp/B0GDFY22Q1) was used) —
+  for the Ethernet sensor and the phone sensor
+  - optional, for the Ethernet sensor: a **W5500 Ethernet module**
+    ([this one](https://www.amazon.de/dp/B0FB94KPVT) was used) and
+    **10 cm Dupont wires** ([these](https://www.amazon.de/dp/B0HFQQRCCF))
+- **Seeed Studio XIAO ESP32-C5** (8 MB flash, 8 MB PSRAM) — for the XIAO
+  phone sensor. It has no antenna on the board, only a u.FL connector;
+  the FPC antenna in the box may be 2.4 GHz only, a dual-band one is
+  the safe pick
+  ([Seeed Studio XIAO ESP32-C5](docs/hardware.md#seeed-studio-xiao-esp32-c5))
+- optional, for either MagSafe case, Waveshare ESP32-C5-WIFI6-KIT or
+  Seeed Studio XIAO ESP32-C5: a **MagSafe metal ring**
+  ([these](https://www.amazon.de/dp/B0DH217VB7))
+
+Wiring, memory, the cases and their printing in
+[Hardware](docs/hardware.md).
 
 ---
 
 ## Quick start
 
-### Sensor on a phone
+The firmware goes onto every board the same way, from a phone or a PC
+with Chrome, no software to install: the flasher
+**<https://oposum01.github.io/wlanscout/flash.html>**.
 
-1. Open the flasher **<https://oposum01.github.io/wlanscout/flash.html>**
-   in Chrome on the phone, plug the board's USB-C port marked **USB**
-   (not UART) into the phone and tap **Flash firmware**.
-2. When it is done, unplug the board once and plug it back in, or press
-   the reset button (**RST**) on the ESP32-C5 board once.
-3. Open the app **<https://oposum01.github.io/wlanscout/>** in Chrome
-   and install it from the menu (*Install app*); it then also starts
-   without a network.
-4. Start it, tap **USB** and allow the board.
+1. Open the flasher in Chrome and plug the board in. On the
+   Waveshare ESP32-C5-WIFI6-KIT it is the USB-C port marked **USB**, not the one
+   marked UART; the Seeed Studio XIAO ESP32-C5 has only one.
+2. Pick the board under **Board**, leave **Full install** and tap
+   **Flash firmware**.
+3. When it is done, unplug the board once and plug it back in, or press
+   its reset button once.
 
-![The board in its MagSafe case on the back of a phone: closed, lid off, and the underside with the ring and a short angled USB-C cable](docs/images/23-phone-sensor.jpg)
+Instead of the flasher, esptool with the images in `firmware/` works as
+well (`FLASH.txt` says which file goes where), or a build from source,
+see below.
 
-Updates come from *Settings → Sensor → Firmware* with `wlanscout.ino.bin`
-of the [latest release](https://github.com/Oposum01/wlanscout/releases/latest),
-or again from the flasher. Details in
+### Phone sensor and XIAO phone sensor
+
+1. Open the app **<https://oposum01.github.io/wlanscout/>** in Chrome on
+   the phone and install it from the menu (*Install app*); it then also
+   starts without a network.
+2. Plug the board into the phone, start the app, tap **USB** and allow
+   the board.
+
+![The board in its MagSafe case on the back of a phone, closed, and the underside of the case with the ring and a short angled USB-C cable](docs/images/43-phone-sensor-closed-ring.jpg)
+
+Details, also for a PC instead of a phone, in
 [Sensor on a phone over USB](docs/usb.md).
 
-### Sensor on Ethernet
+### Ethernet sensor
 
-1. Flash the firmware: with the flasher from a phone as above, with
-   esptool and the images in `firmware/` (`FLASH.txt` says which file
-   goes where), or built from source, see below.
-2. Wire up the W5500 as in the [pin table](docs/hardware.md) and connect
+1. Wire up the W5500 as in the [pin table](docs/hardware.md) and connect
    it to a switch.
-3. Power the board over USB-C and read the address off the serial
-   console (115200 baud); without DHCP it is `192.168.1.1`
-   ([First start](docs/install.md#first-start)).
-4. Open `http://<address>/` in a browser.
+2. Power the board over USB-C and read the address off the serial
+   console (port **UART**, 115200 baud); without DHCP it is
+   `192.168.1.1` ([First start](docs/install.md#first-start-of-the-ethernet-sensor)).
+3. Open `http://<address>/` in a browser.
+
+### Updates
+
+From the page: *Settings → Sensor → Firmware → Check for new
+firmware* looks for the release for that board. Or again with the
+flasher, then with **Update the firmware only**; settings, IE catalog
+and snapshots stay either way.
 
 ### Building from source
 
-Install **esp32 by Espressif Systems** (3.3.0 or later) in the Arduino
-Boards Manager, open `source/wlanscout/wlanscout.ino`, select **ESP32C5
-Dev Module** with Flash Size **16MB (128Mb)** and PSRAM **Enabled**,
-then upload. Step by step in [Installation](docs/install.md), with
-arduino-cli, the XIAO build and releases in
-[arduino-cli and releases](docs/install.md#arduino-cli-and-releases).
-
----
-
-## Repository layout
-
-```
-wlanscout/
-  source/wlanscout/      the Arduino sketch (the folder carries the
-                         sketch's name, an Arduino rule):
-    wlanscout.ino          firmware: includes, settings, setup() and loop()
-    NN_*.ino               the rest of the firmware, one file per part
-    config.h               the board and what is built in
-    index_html.h           web interface, the source of the page
-    index_html_gz.h        the same packed, as the sensor serves it
-                           (tools/make_page_gz.py)
-    oui_table.h            vendor table, generated from the IEEE registries
-    partitions.csv         partition table, used instead of the menu
-    partitions_xiao.csv    the same for 8 MB flash (Seeed Studio XIAO ESP32-C5)
-    partitions_xiao_1slot.csv  8 MB flash, one firmware slot (option)
-  firmware/              the built images of the current version and
-                         FLASH.txt (which file goes where)
-  index.html             the page as a static, installable copy for a
-  flash.html             phone over USB, and the flasher, which loads
-  sw.js, manifest.webmanifest, favicon.svg, icon-*.png, .nojekyll
-                         from firmware/ (docs/usb.md); at the top so
-                         GitHub Pages can publish the repository
-  tools/make_release.py  fills firmware/ and the page from a build
-  tools/build_xiao.sh    builds the XIAO firmware (8 MB, USB only)
-  tools/make_static.py   builds the page alone
-  tools/make_page_gz.py  packs index_html.h into index_html_gz.h
-  tools/make_oui.py      regenerates oui_table.h
-  tools/check_against_tshark.py
-                         compares the parsers with Wireshark
-  tools/static/          flasher page and FLASH.txt they copy
-  tests/                 browser tests for the page (docs/testing.md)
-  3d-printed-housing/    enclosure: OpenSCAD source and STL files
-  docs/                  documentation and screenshots
-  LICENSE                GPL-2.0
-  LINKING-EXCEPTION      permission to link with ESP-IDF / arduino-esp32
-  LICENSING.md           why the exception, SPDX tags, the vendor data
-```
-
-`oui_table.h` is generated but kept in the repository, so the sketch
-builds without any extra step. The release site (`firmware/`, the static
-page and the flasher) is generated by `tools/make_release.py` and kept
-in git, see [arduino-cli and releases](docs/install.md#arduino-cli-and-releases).
+For the Waveshare ESP32-C5-WIFI6-KIT: install **esp32 by Espressif
+Systems** (3.3.0 or later) in the Arduino Boards Manager, open
+`source/wlanscout/wlanscout.ino`, select **ESP32C5 Dev Module** with
+Flash Size **16MB (128Mb)**, Partition Scheme **Custom** and PSRAM
+**Enabled**, then upload. Step by step in
+[Installation](docs/install.md), also with
+[arduino-cli and releases](docs/install.md#arduino-cli-and-releases)
+and the [build for the Seeed Studio XIAO ESP32-C5](docs/install.md#xiao-build).
 
 ---
 
 ## Documentation
 
-[`docs/README.md`](docs/README.md) is the table of contents.
-
-- [Hardware](docs/hardware.md) — board, wiring, PSRAM, Ethernet cabling
-- [Installation](docs/install.md) — board package, Arduino settings,
-  vendor table, first start
-- [Sensor on a phone over USB](docs/usb.md) — without Ethernet, from
-  Chrome over WebUSB
-- [Sweep and reception](docs/sweep.md) — channel plan, fast sweep, what the radio
-  can and cannot see
-- [Wi-Fi views](docs/wifi-views.md) — spectrum, RSSI and waterfall,
-  network table, BSS load, anomaly hints, Wi-Fi 7 multi-link APs,
-  the IE catalog
-- [Stations](docs/stations.md) — station graph, live tables, association
-  history, multi-link stations
-- [Capture buffers](docs/capture.md) — the pcap rings and what they keep
-- [BLE](docs/ble.md) and [IEEE 802.15.4](docs/ieee802154.md) — the two
-  other radio modes
-- [Settings and persistence](docs/settings.md) — what survives a
-  reboot, snapshots
-- [HTTP API and export](docs/api.md) — endpoints, control parameters,
-  multi-sensor export
-- [Tuning and troubleshooting](docs/tuning.md) — limits, memory, common
-  problems
-- [Tests](docs/testing.md) — tests for the page and the firmware, no
-  sensor needed
-- [Internals](docs/internals.md) — the sketch's files, for changing the
-  firmware
-
----
-
-## Future ideas
-
-Nothing here is promised; the details are in [Outlook](docs/outlook.md).
-
-- a second C5 running esp-sdr as a real spectrum front end
-- a collector that merges the export of several sensors
-- which security clients really use, counted per BSS
-- more anomaly hints — suggestions very welcome
+[`docs/README.md`](docs/README.md) lists every page. To begin with:
+[Hardware](docs/hardware.md) for the boards and the wiring,
+[Sensor on a phone over USB](docs/usb.md),
+[Wi-Fi views](docs/wifi-views.md) for what the page shows, and
+[Tuning and troubleshooting](docs/tuning.md) when something does not
+work. Ideas not built yet are in [Outlook](docs/outlook.md); how the
+repository and the firmware are laid out, in
+[Internals](docs/internals.md).
 
 ---
 
@@ -246,9 +212,10 @@ are not in the list yet.
 **GNU General Public License v2.0 only** (GPL-2.0-only) with a linking
 exception for the firmware, so it may be linked with ESP-IDF and the
 Arduino core: [`LICENSE`](LICENSE),
-[`LINKING-EXCEPTION`](LINKING-EXCEPTION). The MagSafe and XIAO
-cases are CC BY-NC-SA 4.0. Why the exception, the SPDX tags, contributions and the
-vendor table's data: [`LICENSING.md`](LICENSING.md).
+[`LINKING-EXCEPTION`](LINKING-EXCEPTION). The two MagSafe cases, for
+the Waveshare ESP32-C5-WIFI6-KIT and the Seeed Studio XIAO ESP32-C5, are
+CC BY-NC-SA 4.0. Why the exception, the SPDX tags, contributions and
+the vendor table's data: [`LICENSING.md`](LICENSING.md).
 
 Copyright (C) 2026 Dr.-Ing. Simon Wunderlich Systementwicklung &
 Beratung (<https://www.simonwunderlich.de/>). Written by Jan Fuchs

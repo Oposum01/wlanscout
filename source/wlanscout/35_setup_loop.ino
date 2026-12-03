@@ -145,8 +145,6 @@ void sensorSetup()
     pinMode(BOOT_BUTTON, INPUT_PULLUP);
     buttonDown = digitalRead(BOOT_BUTTON) == LOW;
 
-    startHeapProbe();
-
 #if ENABLE_ETHERNET
     // The id without a W5500 has to match the one with it
     {
@@ -442,6 +440,7 @@ void sensorLoop()
     {
         lastHeapLog = millis();
 
+#if HEAP_LOG
         /*
          * The largest free block has to be asked for with
          * MALLOC_CAP_INTERNAL. With MALLOC_CAP_DEFAULT the
@@ -465,36 +464,6 @@ void sensorLoop()
             scanMode == MODE_BLE ? "ble"
                                  : (scanMode == MODE_ZB ? "802.15.4"
                                                         : "wifi"));
-
-#if HEAP_PROBE
-        heapProbeRxLine();
-#endif
-
-        heapSnapPrint();
-
-#if HEAP_PROBE
-        if (probeLow.fresh)
-        {
-            probeLow.fresh = false;
-
-            uint32_t sec = probeLow.atMillis / 1000;
-
-            Serial.printf(
-                "[probe] NEW LOW %.1f kB  (free now %.1f, dma %.1f)  "
-                "stack %u words  label '%s'  idle %lu ms  last '%s' from %s  "
-                "at %02u:%02u:%02u\r\n",
-                probeLow.watermark / 1024.0,
-                probeLow.freeNow / 1024.0,
-                probeLow.freeDma / 1024.0,
-                (unsigned)probeLow.stackWords,
-                probeLow.label,
-                (unsigned long)probeLow.idleForMs,
-                probeLow.last,
-                probeLow.who[0] ? probeLow.who : "-",
-                (unsigned)(sec / 3600),
-                (unsigned)((sec / 60) % 60),
-                (unsigned)(sec % 60));
-        }
 #endif
     }
 

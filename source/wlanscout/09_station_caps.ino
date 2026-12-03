@@ -172,7 +172,9 @@ void noteApClock(const uint8_t *bssid, int64_t offsetUs, int64_t prevUs)
  *             responses of FRITZ!Boxes, devolo and Extreme: 22 octets,
  *             a few small values and zeros, no neighbour in them),
  *             62 Secondary Channel Offset, 72 20/40 BSS
- *             Coexistence, 74 OBSS Scan Parameters, 244 RSN
+ *             Coexistence, 118 Mesh Channel Switch Parameters
+ *             (TTL, flags, reason, precedence; the switch itself
+ *             comes with 37 next to it), 74 OBSS Scan Parameters, 244 RSN
  *             Extension, 10 Request (what
  *             a station asks for), 128 Lucent/Agere proprietary,
  *             150 (Cisco's number, empty in probe requests of
@@ -200,7 +202,8 @@ static const uint8_t decodedIes[] = {
 static const uint8_t decodedExt[] = { 35, 36, 42, 52, 59, 106, 107, 108 };
 
 static const uint8_t passedIes[] = {
-    4, 10, 33, 46, 47, 51, 52, 62, 72, 74, 128, 150, 168, 200, 231, 240, 244
+    4, 10, 33, 46, 47, 51, 52, 62, 72, 74, 118, 128, 150, 168, 200, 231,
+    240, 244
 };
 
 static const uint8_t passedExt[] = {
@@ -208,10 +211,11 @@ static const uint8_t passedExt[] = {
 };
 
 /*
- * Decoded only in part, so they stay in the catalog. Empty for
- * now: Interworking (107) is decoded in full since 1.60.0.
+ * Decoded only in part, so they stay in the catalog: Multi-band
+ * (158) without its control and capability bits. Interworking (107)
+ * is decoded in full since 1.60.0.
  */
-static const uint8_t partialIes[] = { };
+static const uint8_t partialIes[] = { 158 };
 
 static bool inList(const uint8_t *list, size_t n, int v)
 {
@@ -259,7 +263,7 @@ void appleDeviceText(const uint8_t *v, int len, char *out, size_t size)
  * addresses) are not shown. Seen in the field from car head
  * units: "My SEAT 4624", "SEAT", "SE3821".
  */
-void parseAppleDevice(const uint8_t *p, int len, struct WiFiNetwork &n)
+void parseAppleDevice(const uint8_t *p, int len, struct DeviceIds &n)
 {
     n.acc = true;
 
@@ -321,7 +325,7 @@ bool xboxWirelessCost(const uint8_t *cost, int len)
  * subcategories are the Wi-Fi Alliance's (OUI 00:50:F2:04) only, so
  * another OUI keeps the category alone: 7/1 a TV, 3 a printer.
  */
-static void primaryDeviceType(const uint8_t *t, WiFiNetwork &n)
+static void primaryDeviceType(const uint8_t *t, struct DeviceIds &n)
 {
     uint16_t cat = (t[0] << 8) | t[1];
 
@@ -462,9 +466,231 @@ void parseRemoteId(const uint8_t *ies, int ieLength,
     n.drone.at   = millis();
 }
 
+/*
+ * What a device says about itself, see DeviceIds: an AP in its
+ * beacons and probe responses, a station in its probe and
+ * association requests. Names (Cisco 133 and 00:0C:42, Mist, LANCOM
+ * with its UUID), a camera kit's text, the firmware version, the
+ * Apple Device IE, WPS, Wi-Fi Direct and Wi-Fi Display, and HP's
+ * printer element.
+ */
+void parseDeviceIds(const uint8_t *ies, int ieLength,
+                    struct DeviceIds &n)
+{
+    int len = 0;
+
+    const uint8_t *p;
+
+    p = findIE(ies, ieLength, 133, len);
+
+    if (p != nullptr && len > 10)
+        fixedName(p + 10, len - 10 > 16 ? 16 : len - 10,
+                  n.apName, sizeof(n.apName));
+
+    p = findVendorIE(ies, ieLength, 0x00, 0x0C, 0x42, 0x00, len);
+
+    for (int i = 2; p != nullptr && i + 2 <= len; )
+    {
+        uint8_t id = p[i];
+        uint8_t l  = p[i + 1];
+
+        if (i + 2 + l > len)
+            break;
+
+        if (id == 1 && l > 10)
+            fixedName(p + i + 12, l - 10, n.apName, sizeof(n.apName));
+
+        i += 2 + l;
+    }
+
+    // Mist (5C:5B:35 type 1): the AP's name as plain text
+    p = findVendorIE(ies, ieLength, 0x5C, 0x5B, 0x35, 0x01, len);
+
+    if (p != nullptr && len > 0)
+        fixedName(p, len, n.apName, sizeof(n.apName));
+
+    // LANCOM (00:A0:57 type 8): 01 00, then the AP's name as text
+    p = findVendorIE(ies, ieLength, 0x00, 0xA0, 0x57, 0x08, len);
+
+    if (p != nullptr && len > 2)
+        fixedName(p + 2, len - 2, n.apName, sizeof(n.apName));
+
+    // and type 4: 01 00, then the UUID set on the device
+    p = findVendorIE(ies, ieLength, 0x00, 0xA0, 0x57, 0x04, len);
+
+    if (p != nullptr && len >= 18)
+        memcpy(n.lancomUuid, p + 2, 16);
+
+    /*
+     * 30:FF:83 type 104, an OUI not registered with the IEEE: wireless
+     * camera kits (AltoBeam chips, Xiongmai recorders) put plain text
+     * into it, padded with zeros. A camera's bridge its link to the
+     * recorder, "Signal:063", the recorder "XM722 pairing disable".
+     */
+    p = findVendorIE(ies, ieLength, 0x30, 0xFF, 0x83, 0x68, len);
+
+    if (p != nullptr && len > 0)
+        fixedName(p, len, n.camKit, sizeof(n.camKit));
+
+    // 00:30:1A type 1: the firmware version
+    p = findVendorIE(ies, ieLength, 0x00, 0x30, 0x1A, 0x01, len);
+
+    if (p != nullptr && len > 2 && p[0] == 0x01 && p[1] == 0x01)
+        fixedName(p + 2, len - 2, n.vendorFirmware,
+                  sizeof(n.vendorFirmware));
+
+    p = findVendorIE(ies, ieLength, 0x00, 0xA0, 0x40, 0x00, len);
+
+    if (p != nullptr)
+        parseAppleDevice(p, len, n);
+
+    // WPS Device Name, attribute 0x1011: what the device calls
+    // itself, cars and printers often fill it in
+    p = findVendorIE(ies, ieLength, 0x00, 0x50, 0xF2, 0x04, len);
+
+    for (int i = 0; p != nullptr && i + 4 <= len; )
+    {
+        uint16_t attr = (p[i] << 8) | p[i + 1];
+        uint16_t l    = (p[i + 2] << 8) | p[i + 3];
+
+        if (i + 4 + l > len)
+            break;
+
+        // Never the serial number (0x1042)
+        if (attr == 0x1011 && l > 0)
+            fixedName(p + i + 4, l, n.wpsName, sizeof(n.wpsName));
+        else if (attr == 0x1021 && l > 0)
+            fixedName(p + i + 4, l, n.wpsMaker, sizeof(n.wpsMaker));
+        else if (attr == 0x1023 && l > 0)
+            fixedName(p + i + 4, l, n.wpsModel, sizeof(n.wpsModel));
+        else if (attr == 0x1024 && l > 0)
+            fixedName(p + i + 4, l, n.wpsModelNo, sizeof(n.wpsModelNo));
+        else if (attr == 0x1054 && l == 8)
+            primaryDeviceType(p + i + 4, n);
+
+        i += 4 + l;
+    }
+
+    p = findVendorIE(ies, ieLength, 0x50, 0x6F, 0x9A, 0x09, len);
+
+    for (int i = 0; p != nullptr && i + 3 <= len; )
+    {
+        uint8_t  id = p[i];
+        uint16_t l  = p[i + 1] | (p[i + 2] << 8);
+
+        if (i + 3 + l > len)
+            break;
+
+        const uint8_t *v = p + i + 3;
+
+        n.p2pSeen = true;
+
+        if (id == 2 && l >= 2)
+        {
+            n.p2pDevCap   = v[0];
+            n.p2pGroupCap = v[1];
+        }
+
+        // Device info: address, config methods, primary type,
+        // secondary types, then the WPS device name attribute
+        if (id == 13 && l >= 17)
+        {
+            primaryDeviceType(v + 8, n);
+
+            int at = 17 + v[16] * 8;
+
+            if (at + 4 <= l && v[at] == 0x10 && v[at + 1] == 0x11)
+            {
+                int nl = (v[at + 2] << 8) | v[at + 3];
+
+                if (at + 4 + nl <= l)
+                    fixedName(v + at + 4, nl, n.p2pName,
+                              sizeof(n.p2pName));
+            }
+        }
+
+        i += 3 + l;
+    }
+
+    p = findVendorIE(ies, ieLength, 0x50, 0x6F, 0x9A, 0x0A, len);
+
+    for (int i = 0; p != nullptr && i + 3 <= len; )
+    {
+        uint8_t  id = p[i];
+        uint16_t l  = (p[i + 1] << 8) | p[i + 2];
+
+        if (i + 3 + l > len)
+            break;
+
+        if (id == 0 && l >= 2)
+            n.wfdInfo = (p[i + 3] << 8) | p[i + 4];
+
+        i += 3 + l;
+    }
+
+    p = findVendorIE(ies, ieLength, 0x08, 0x00, 0x09, 0x00, len);
+
+    for (int i = 5; p != nullptr && i + 2 <= len; )
+    {
+        uint8_t t = p[i];
+        uint8_t l = p[i + 1];
+
+        if (i + 2 + l > len)
+            break;
+
+        if (t == 3)
+            fixedName(p + i + 2, l, n.hpModel, sizeof(n.hpModel));
+        else if (t == 4)
+            fixedName(p + i + 2, l, n.hpNumber, sizeof(n.hpNumber));
+
+        i += 2 + l;
+    }
+}
+
+/*
+ * Multi-band (158): Multi-band Control, Band ID, Operating Class,
+ * Channel, BSSID, Beacon Interval (2), TSF Offset (8), Connection
+ * Capability, FST Session Timeout, then optional parts. Band IDs:
+ * 0 TV white spaces, 1 sub-1 GHz, 2 2.4 GHz, 3 3.6 GHz, 4 4.9 and
+ * 5 GHz, 5 60 GHz, 6 45 GHz, 7 6 GHz. An AP can send one per other
+ * band; the 60 GHz one wins. The bits of the control and capability
+ * octets are left alone: the standard and Wireshark number them
+ * differently.
+ */
+void parseMultiBand(const uint8_t *ies, int ieLength,
+                    struct WiFiNetwork &n)
+{
+    for (int pos = 0; pos + 2 <= ieLength;)
+    {
+        uint8_t        id  = ies[pos];
+        uint8_t        len = ies[pos + 1];
+        const uint8_t *p   = &ies[pos + 2];
+
+        if (pos + 2 + len > ieLength)
+            break;
+
+        pos += 2 + len;
+
+        if (id != 158 || len < 22)
+            continue;
+
+        if (n.mbSeen && n.mbBand == 5 && p[1] != 5)
+            continue;
+
+        n.mbSeen     = true;
+        n.mbBand     = p[1];
+        n.mbClass    = p[2];
+        n.mbChannel  = p[3];
+        memcpy(n.mbBssid, &p[4], 6);
+        n.mbInterval = p[10] | (p[11] << 8);
+    }
+}
+
 void parseApExtras(const uint8_t *ies, int ieLength,
                    struct WiFiNetwork &n)
 {
+    parseMultiBand(ies, ieLength, n);
+
     int len = 0;
 
     const uint8_t *p = findIE(ies, ieLength, 40, len);
@@ -593,96 +819,11 @@ void parseApExtras(const uint8_t *ies, int ieLength,
         }
     }
 
-    p = findIE(ies, ieLength, 133, len);
-
-    if (p != nullptr && len > 10)
-        fixedName(p + 10, len - 10 > 16 ? 16 : len - 10,
-                  n.apName, sizeof(n.apName));
-
-    p = findVendorIE(ies, ieLength, 0x00, 0x0C, 0x42, 0x00, len);
-
-    for (int i = 2; p != nullptr && i + 2 <= len; )
-    {
-        uint8_t id = p[i];
-        uint8_t l  = p[i + 1];
-
-        if (i + 2 + l > len)
-            break;
-
-        if (id == 1 && l > 10)
-            fixedName(p + i + 12, l - 10, n.apName, sizeof(n.apName));
-
-        i += 2 + l;
-    }
-
-    // Mist (5C:5B:35 type 1): the AP's name as plain text
-    p = findVendorIE(ies, ieLength, 0x5C, 0x5B, 0x35, 0x01, len);
-
-    if (p != nullptr && len > 0)
-        fixedName(p, len, n.apName, sizeof(n.apName));
-
-    // LANCOM (00:A0:57 type 8): 01 00, then the AP's name as text
-    p = findVendorIE(ies, ieLength, 0x00, 0xA0, 0x57, 0x08, len);
-
-    if (p != nullptr && len > 2)
-        fixedName(p + 2, len - 2, n.apName, sizeof(n.apName));
-
-    // and type 4: 01 00, then the UUID set on the device
-    p = findVendorIE(ies, ieLength, 0x00, 0xA0, 0x57, 0x04, len);
-
-    if (p != nullptr && len >= 18)
-        memcpy(n.lancomUuid, p + 2, 16);
-
-    /*
-     * 30:FF:83 type 104, an OUI not registered with the IEEE: wireless
-     * camera kits (AltoBeam chips, Xiongmai recorders) put plain text
-     * into it, padded with zeros. A camera's bridge its link to the
-     * recorder, "Signal:063", the recorder "XM722 pairing disable".
-     */
-    p = findVendorIE(ies, ieLength, 0x30, 0xFF, 0x83, 0x68, len);
-
-    if (p != nullptr && len > 0)
-        fixedName(p, len, n.camKit, sizeof(n.camKit));
-
-    // 00:30:1A type 1: the firmware version
-    p = findVendorIE(ies, ieLength, 0x00, 0x30, 0x1A, 0x01, len);
-
-    if (p != nullptr && len > 2 && p[0] == 0x01 && p[1] == 0x01)
-        fixedName(p + 2, len - 2, n.vendorFirmware,
-                  sizeof(n.vendorFirmware));
-
     // Operating Mode Notification (199): channel width, streams
     p = findIE(ies, ieLength, 199, len);
 
     if (p != nullptr && len == 1)
         n.omn = p[0];
-
-    // WPS Device Name, attribute 0x1011: what the device calls
-    // itself, cars and printers often fill it in
-    p = findVendorIE(ies, ieLength, 0x00, 0x50, 0xF2, 0x04, len);
-
-    for (int i = 0; p != nullptr && i + 4 <= len; )
-    {
-        uint16_t attr = (p[i] << 8) | p[i + 1];
-        uint16_t l    = (p[i + 2] << 8) | p[i + 3];
-
-        if (i + 4 + l > len)
-            break;
-
-        // Never the serial number (0x1042)
-        if (attr == 0x1011 && l > 0)
-            fixedName(p + i + 4, l, n.wpsName, sizeof(n.wpsName));
-        else if (attr == 0x1021 && l > 0)
-            fixedName(p + i + 4, l, n.wpsMaker, sizeof(n.wpsMaker));
-        else if (attr == 0x1023 && l > 0)
-            fixedName(p + i + 4, l, n.wpsModel, sizeof(n.wpsModel));
-        else if (attr == 0x1024 && l > 0)
-            fixedName(p + i + 4, l, n.wpsModelNo, sizeof(n.wpsModelNo));
-        else if (attr == 0x1054 && l == 8)
-            primaryDeviceType(p + i + 4, n);
-
-        i += 4 + l;
-    }
 
     // WMM Parameter element: subtype 1, then version, QoS info,
     // a reserved octet and four AC records of 4 octets
@@ -704,7 +845,8 @@ void parseApExtras(const uint8_t *ies, int ieLength,
 
 /*
  * Wi-Fi Alliance elements and HP's, each kept from the last frame
- * that had it:
+ * that had it. P2P, Wi-Fi Display and HP's element say what the
+ * device is and are read by parseDeviceIds(), for stations too:
  *
  *   50:6F:9A 0x29 / 0x2A RSNE Override (2): an RSN element for
  *      clients that understand it, Wi-Fi 7 ones; the AP can offer
@@ -868,47 +1010,6 @@ void parseWfaElements(const uint8_t *ies, int ieLength,
     if (p != nullptr && len >= 1)
         n.ovrH2E = (p[0] & 0x20) != 0;
 
-    p = findVendorIE(ies, ieLength, 0x50, 0x6F, 0x9A, 0x09, len);
-
-    for (int i = 0; p != nullptr && i + 3 <= len; )
-    {
-        uint8_t  id = p[i];
-        uint16_t l  = p[i + 1] | (p[i + 2] << 8);
-
-        if (i + 3 + l > len)
-            break;
-
-        const uint8_t *v = p + i + 3;
-
-        n.p2pSeen = true;
-
-        if (id == 2 && l >= 2)
-        {
-            n.p2pDevCap   = v[0];
-            n.p2pGroupCap = v[1];
-        }
-
-        // Device info: address, config methods, primary type,
-        // secondary types, then the WPS device name attribute
-        if (id == 13 && l >= 17)
-        {
-            primaryDeviceType(v + 8, n);
-
-            int at = 17 + v[16] * 8;
-
-            if (at + 4 <= l && v[at] == 0x10 && v[at + 1] == 0x11)
-            {
-                int nl = (v[at + 2] << 8) | v[at + 3];
-
-                if (at + 4 + nl <= l)
-                    fixedName(v + at + 4, nl, n.p2pName,
-                              sizeof(n.p2pName));
-            }
-        }
-
-        i += 3 + l;
-    }
-
     p = findVendorIE(ies, ieLength, 0x50, 0x6F, 0x9A, 0x13, len);
 
     for (int i = 0; p != nullptr && i + 3 <= len; )
@@ -933,22 +1034,6 @@ void parseWfaElements(const uint8_t *ies, int ieLength,
             n.nanAmRandom = v[6];
             n.nanHops     = v[8];
         }
-
-        i += 3 + l;
-    }
-
-    p = findVendorIE(ies, ieLength, 0x50, 0x6F, 0x9A, 0x0A, len);
-
-    for (int i = 0; p != nullptr && i + 3 <= len; )
-    {
-        uint8_t  id = p[i];
-        uint16_t l  = (p[i + 1] << 8) | p[i + 2];
-
-        if (i + 3 + l > len)
-            break;
-
-        if (id == 0 && l >= 2)
-            n.wfdInfo = (p[i + 3] << 8) | p[i + 4];
 
         i += 3 + l;
     }
@@ -987,24 +1072,6 @@ void parseWfaElements(const uint8_t *ies, int ieLength,
 
             i += 2 + l;
         }
-    }
-
-    p = findVendorIE(ies, ieLength, 0x08, 0x00, 0x09, 0x00, len);
-
-    for (int i = 5; p != nullptr && i + 2 <= len; )
-    {
-        uint8_t t = p[i];
-        uint8_t l = p[i + 1];
-
-        if (i + 2 + l > len)
-            break;
-
-        if (t == 3)
-            fixedName(p + i + 2, l, n.hpModel, sizeof(n.hpModel));
-        else if (t == 4)
-            fixedName(p + i + 2, l, n.hpNumber, sizeof(n.hpNumber));
-
-        i += 2 + l;
     }
 }
 
@@ -1098,17 +1165,19 @@ void collectVendorOuis(const uint8_t *ies, int ieLength,
 
 /*
  * The element numbers the sensor does not know, for the notes.
- * The same as catalogScan() takes: nothing from an element of a
- * length the standard does not allow on, nor from a second SSID,
- * so a frame broken past the FCS check (a "beacon" with element
- * 24) makes no note the catalog has no row for.
+ * The same as catalogScan() takes: nothing from a frame whose
+ * elements do not hang together (elementsPlausible()), so a frame
+ * broken past the FCS check (a "beacon" with element 24) makes no
+ * note the catalog has no row for. Where the garbage starts cannot
+ * be told, so the elements before the break do not count either.
  */
 void collectUnknownElements(const uint8_t *ies, int ieLength,
                             uint16_t *list, uint8_t *seenIn,
                             uint8_t &count, uint8_t capacity,
                             uint8_t source)
 {
-    bool ssidSeen = false;
+    if (!elementsPlausible(ies, ieLength))
+        return;
 
     for (int pos = 0; pos + 2 <= ieLength; )
     {
@@ -1117,12 +1186,6 @@ void collectUnknownElements(const uint8_t *ies, int ieLength,
 
         if (pos + 2 + l > ieLength)
             break;
-
-        if (!elementLengthOk(id, l) || (id == 0 && ssidSeen))
-            break;
-
-        if (id == 0)
-            ssidSeen = true;
 
         int ext = (id == 255 && l >= 1) ? ies[pos + 2] : -1;
 
@@ -2156,6 +2219,9 @@ void parseStationCapabilities(const uint8_t *ies, int ieLength,
                            c.unknownSeen, c.unknownCount, 6, source);
 
     collectVendorOuis(ies, ieLength, c.vendorOui, c.vendorOuiCount);
+
+    // Names, maker, model, device type: as for an AP
+    parseDeviceIds(ies, ieLength, c);
 
     // Only (re)association requests carry a Basic Multi-Link
     // element; keep the last one seen. Its per-STA profiles add the

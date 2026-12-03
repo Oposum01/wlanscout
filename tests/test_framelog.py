@@ -218,6 +218,7 @@ def harness(tmp_path_factory):
         "void frameLogAppendBytes(struct FrameLog &log, uint64_t us, "
         "const uint8_t *data, uint16_t length, int8_t rssi, "
         "uint8_t channel, int8_t noise, uint8_t rxRate);",
+        func(src, "bool isNanCluster("),
         func(src, "void frameLogAppend("),
         func(src, "void frameLogAppendBytes("),
         cut(src, "// The elaborated \"struct\" is needed again",

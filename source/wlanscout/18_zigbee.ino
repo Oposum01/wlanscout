@@ -410,25 +410,6 @@ void cleanupZbNodes()
 void zbSelectChannel(uint8_t index)
 {
 #if HAVE_IEEE802154
-    // Trace the first sweeps so a stalled driver is visible
-    static uint8_t traceCount = 0;
-
-    if (traceCount < 20)
-    {
-        traceCount++;
-
-        Serial.printf("802.15.4: channel %u at %lu ms\r\n",
-                      zbChannelNumber(index),
-                      (unsigned long)millis());
-
-        if (traceCount == 20)
-        {
-            Serial.println(
-                "802.15.4: further channel switches not logged, "
-                "the sweep keeps running");
-        }
-    }
-
     zbChannelIndex = index;
 
     // Defined state before touching the channel

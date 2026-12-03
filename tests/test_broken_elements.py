@@ -1,8 +1,8 @@
 """Frames broken past the FCS check: collectUnknownElements() of the
-firmware takes what catalogScan() takes, nothing after an element of a
-length the standard does not allow, nor after a second SSID, and
-elementsPlausible() keeps such a beacon or probe response from being
-parsed at all. A PAX9500 beacon made an "Unknown element 24" note the
+firmware takes what catalogScan() takes, nothing from a frame with an
+element of a length the standard does not allow or a second SSID
+(since 3.1.12 not even what came before it), and elementsPlausible()
+keeps such a beacon or probe response from being parsed at all. A PAX9500 beacon made an "Unknown element 24" note the
 catalog had no row for. Compiled on the PC from the sketch."""
 
 import pathlib
@@ -99,8 +99,49 @@ def test_nothing_after_a_second_ssid(unknown):
     assert unknown(SSID + DS + "0000" + "1802abcd") == "broken"
 
 
-def test_unknown_before_the_break_stays(unknown):
-    assert unknown(SSID + "1802abcd" + "03022400" + "1901ff") == "24 broken"
+def test_unknown_before_the_break_dropped_too(unknown):
+    # Where the garbage starts cannot be told
+    assert unknown(SSID + "1802abcd" + "03022400" + "1901ff") == "broken"
+
+
+def test_second_ssid_running_past_the_end(unknown):
+    # A second SSID cut off by the end is no short capture
+    assert unknown(SSID + DS + "a400" + "0027a400") == "broken"
+
+
+# Two frames from .233's catalog (November 2026). A test pattern,
+# 00 01 02 ... 09 over and over, taken for an association request:
+# its "elements" 8 and 9 were catalogued
+PATTERN = "0809" + "00010203040506070809" * 20
+
+# The end of a Freifunk beacon: the WMM element, then its AC records
+# once more, read as an empty element 164 and a second SSID
+WMM_TWICE = ("dd180050f2020101810003a4000027a4000042435e0062322f00"
+             "a4000027a4000042435e0062322f00")
+
+
+def test_test_pattern_broken(unknown):
+    assert unknown(PATTERN) == "broken"
+
+
+def test_wmm_sent_twice_broken(unknown):
+    assert unknown("0015766f67746c616e642e6672656966756e6b2e6e6574" + DS +
+                   WMM_TWICE) == "broken"
+
+
+def test_real_finds_still_noted(unknown):
+    # 8Devices' mesh beacon with Mesh Channel Switch Parameters (118,
+    # passed since 3.1.12) and a Mesh ID; nothing unknown, not broken
+    assert unknown(SSID + DS + "76061f0242000400" + "720c73696d706c65"
+                   "636f6e666967") == "ok"
+
+
+def test_catalog_scan_checks_the_whole_frame_first():
+    src = sketch_text()
+    scan = tshark.cut(src, "bool catalogScan(")
+    check = scan.index("if (!elementsPlausible(ies, ieLength))\n        return false;")
+    assert check < scan.index("while (pos + 2 <= ieLength)")
+    assert "ssidSeen" not in scan
 
 
 def test_hidden_ssid_counts_once(unknown):

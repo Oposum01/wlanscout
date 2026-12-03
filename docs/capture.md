@@ -2,7 +2,7 @@
 
 | Buffer | Size | Holds |
 |--------|------|-------|
-| Main ring | 64 kB to 5 MB, growing | probe requests, probe responses, auth, deauth, action |
+| Main ring | 64 kB to 5 MB, growing | probe requests, probe responses; auth, deauth and action only with *action, auth and deauth* ticked, off by default |
 | Association ring | 64 kB to 1.5 MB, growing | association and reassociation requests |
 | Beacon slots | 250 | newest beacon per BSSID, one per network slot |
 | Beacon versions | 64 kB to 1 MB, growing | the first beacon of each BSS and each one whose content changed |
@@ -37,13 +37,12 @@ keep it whole.
 BSS. The sensor also keeps the first one it hears, and then each beacon
 whose content changed for good, in a log of its own: what an AP changed
 can be compared in Wireshark, also where the decoded *Configuration
-changes* do not reach (an unknown element, a vendor's). Content means the
-elements, the beacon interval and the capabilities, without what changes
-with every beacon: the timestamp, the TIM, BSS Load, Extended BSS Load,
-the access delays, TWT, and the counts of a channel switch, a colour
-change, Quiet, the EDCA and WMM update counts and the DTIM count in a
-Multiple BSSID profile. An element that still changes 4 times within a
-minute, a vendor's counter say, is left out for that BSS from then on.
+changes* do not reach (an unknown element, a vendor's). Content means
+the elements, the beacon interval and the capabilities, without what
+changes with every beacon anyway: the timestamp, the TIM, the load and
+the various counters ([the full list](internals.md#beacon-versions)).
+An element that still changes 4 times within a minute, a vendor's
+counter say, is left out for that BSS from then on.
 A new content counts once a second beacon in a row agrees; one seen
 before becomes the current version again and is not stored twice. Up to
 8 versions per BSS, the oldest going first; when the log is full its
@@ -58,8 +57,3 @@ reported for the frame, and for 802.11b/a/g frames the rate it was sent
 at, with CCK or OFDM and a short preamble marked. A frame in an HT or
 later PPDU has no single legacy rate, so it gets none. The FCS is
 stripped when the frame is queued, and the radiotap flags say so.
-
-The header is 16 octets from 2.8.27 on, 15 before (no rate, no noise).
-The IE catalog's frames on flash may hold both; the firmware and
-Wireshark read each frame's own header length, so that does not
-matter.

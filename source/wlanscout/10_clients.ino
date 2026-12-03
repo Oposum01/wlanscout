@@ -54,6 +54,7 @@ int findOrCreateClient(const uint8_t *mac)
 
     clients[idx].valid     = true;
     clients[idx].firstSeen = millis();
+    clients[idx].wfdInfo   = -1;
 
     memcpy(clients[idx].mac, mac, 6);
 
@@ -119,10 +120,6 @@ void learnBssName(const uint8_t *bssid, const char *ssid,
 
     memcpy(bssNames[idx].bssid, bssid, 6);
     strncpy(bssNames[idx].ssid, ssid, 32);
-
-    Serial.printf("Learned SSID of %s from a station: %s\r\n",
-                  macToString(bssNames[idx].bssid).c_str(),
-                  bssNames[idx].ssid);
 }
 
 const char *lookupBssName(const uint8_t *bssid)
@@ -252,8 +249,6 @@ void noteSixGhz(const uint8_t *bssid, uint8_t opClass,
 
     SixGhzBss &e = sixGhz[slot];
 
-    bool isNew = !e.valid;
-
     e.valid    = true;
     e.opClass  = opClass;
     e.channel  = channel;
@@ -281,15 +276,43 @@ void noteSixGhz(const uint8_t *bssid, uint8_t opClass,
     if (psd != 127)
         e.psd = psd;
 
-    memcpy(e.reporter, reporter, 6);
+    // The reporter's own slot, else a free one, else the one
+    // silent longest
+    int r = -1;
 
-    e.reporterChannel = reporterChannel;
+    for (int k = 0; k < SIXG_REPORTERS && r < 0; k++)
+        if (e.reps[k].valid &&
+            memcmp(e.reps[k].bssid, reporter, 6) == 0)
+            r = k;
+
+    for (int k = 0; k < SIXG_REPORTERS && r < 0; k++)
+        if (!e.reps[k].valid)
+            r = k;
+
+    if (r < 0)
+    {
+        r = 0;
+
+        for (int k = 1; k < SIXG_REPORTERS; k++)
+            if (e.reps[k].lastSeen < e.reps[r].lastSeen)
+                r = k;
+    }
+
+    SixReporter &rep = e.reps[r];
+
+    rep.valid    = true;
+    rep.channel  = reporterChannel;
+    rep.opClass  = opClass;
+    rep.lastSeen = e.lastSeen;
+    memcpy(rep.bssid, reporter, 6);
 
     if (reporterSsid != nullptr)
     {
-        strncpy(e.reporterSsid, reporterSsid, sizeof(e.reporterSsid) - 1);
-        e.reporterSsid[sizeof(e.reporterSsid) - 1] = 0;
+        strncpy(rep.ssid, reporterSsid, sizeof(rep.ssid) - 1);
+        rep.ssid[sizeof(rep.ssid) - 1] = 0;
     }
+
+    e.latest = r;
 
     /*
      * Name it if we can, on every report, so a renamed network
@@ -324,15 +347,6 @@ void noteSixGhz(const uint8_t *bssid, uint8_t opClass,
                 e.ssid[32] = 0;
             }
         }
-    }
-
-    if (isNew)
-    {
-        Serial.printf("6 GHz BSS reported: %s ch %u (%u MHz) by %s\r\n",
-                      macToString(e.bssid).c_str(),
-                      (unsigned)channel,
-                      (unsigned)sixGhzFreq(channel),
-                      macToString(reporter).c_str());
     }
 }
 
@@ -470,10 +484,6 @@ void resolveHiddenSSID(const uint8_t *bssid, const char *ssid,
             strncpy(networks[i].ssid, ssid, 32);
 
             networks[i].ssidResolved = true;
-
-            Serial.printf("Resolved hidden SSID of %s: %s\r\n",
-                          macToString(networks[i].bssid).c_str(),
-                          networks[i].ssid);
         }
 
         return;
@@ -518,11 +528,6 @@ void resolveOweSSID(const uint8_t *bssid, const char *ssid)
 
             networks[i].ssidResolved = true;
             networks[i].ssidFromOwe  = true;
-
-            Serial.printf(
-                "Named OWE BSS %s from its transition partner: %s\r\n",
-                macToString(networks[i].bssid).c_str(),
-                networks[i].ssid);
         }
 
         return;

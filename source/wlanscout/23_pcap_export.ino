@@ -272,7 +272,9 @@ void refreshPcapCounts()
 
         uint8_t ta[6];
 
-        memcpy(ta, &data[10], 6);
+        // A NAN cluster's frames count for the cluster
+        memcpy(ta, v.length >= 22 && isNanCluster(&data[16])
+                   ? &data[16] : &data[10], 6);
 
         /*
          * One count per table: the network, the station, and the
@@ -299,6 +301,16 @@ void refreshPcapCounts()
             else
                 assocHistory[e.idx].sta.pcapFrames++;
         }
+
+        // An ad-hoc network's members send from their own address
+        if (!(counted & 1) && v.length >= 22 &&
+            memcmp(&data[16], ta, 6) != 0)
+        {
+            int idx = ibssNetworkIndex(&data[16]);
+
+            if (idx >= 0)
+                networks[idx].pcapFrames++;
+        }
     }
 
     if (beaconSlots == nullptr)
@@ -311,6 +323,8 @@ void refreshPcapCounts()
 
         const uint8_t *bssid = beaconSlots[b].bssid;
 
+        bool found = false;
+
         for (int16_t j = taBucket[bssid[5]]; j >= 0; j = taIndex[j].next)
         {
             const TaIndexEntry &e = taIndex[j];
@@ -318,10 +332,40 @@ void refreshPcapCounts()
             if (e.kind == 0 && memcmp(e.mac, bssid, 6) == 0)
             {
                 networks[e.idx].pcapBeacon = true;
+                found = true;
                 break;
             }
         }
+
+        // A slot per member of an ad-hoc network, its BSSID in Addr3
+        const PcapRecord &r = beaconSlots[b].rec;
+
+        if (!found && r.length >= 22)
+        {
+            int idx = ibssNetworkIndex(&r.data[16]);
+
+            if (idx >= 0)
+                networks[idx].pcapBeacon = true;
+        }
     }
+}
+
+/*
+ * The row of the ad-hoc network with this BSSID, -1 for none, for
+ * the frames its members send: they name it in Addr3 only. Through
+ * the address index built above.
+ */
+int ibssNetworkIndex(const uint8_t *bssid)
+{
+    for (int16_t j = taBucket[bssid[5]]; j >= 0; j = taIndex[j].next)
+    {
+        const TaIndexEntry &e = taIndex[j];
+
+        if (e.kind == 0 && memcmp(e.mac, bssid, 6) == 0)
+            return networks[e.idx].ibss ? e.idx : -1;
+    }
+
+    return -1;
 }
 
 uint8_t countBeaconSlots()
@@ -359,6 +403,7 @@ struct PcapMerge
 {
     bool        haveTa;
     uint8_t     ta[6];
+    bool        taIbss;     // ta is an ad-hoc network's BSSID
 
     FrameCursor ring;
     FrameCursor assoc;
@@ -381,9 +426,13 @@ bool pcapMergeFetch(struct PcapMerge &m, struct FrameCursor &c,
 {
     while (frameCursorNext(c, v))
     {
-        // Addr2 starts at offset 10 of the MAC header
+        // Addr2 starts at offset 10 of the MAC header; a NAN
+        // cluster's and an ad-hoc network's frames name it in Addr3,
+        // each member sends from its own address
         if (!m.haveTa ||
-            (v.length >= 16 && memcmp(&v.data[10], m.ta, 6) == 0))
+            (v.length >= 16 && memcmp(&v.data[10], m.ta, 6) == 0) ||
+            (v.length >= 22 && (isNanCluster(m.ta) || m.taIbss) &&
+             memcmp(&v.data[16], m.ta, 6) == 0))
         {
             return true;
         }
@@ -412,7 +461,11 @@ void pcapMergeStart(struct PcapMerge &m, bool wantRing, bool wantAssoc,
         if (!beaconSlots[i].valid)
             continue;
 
-        if (m.haveTa && memcmp(beaconSlots[i].bssid, m.ta, 6) != 0)
+        const PcapRecord &r = beaconSlots[i].rec;
+
+        if (m.haveTa && memcmp(beaconSlots[i].bssid, m.ta, 6) != 0 &&
+            !(m.taIbss && r.length >= 22 &&
+              memcmp(&r.data[16], m.ta, 6) == 0))
             continue;
 
         // Insertion sort, at most MAX_BEACON_SLOTS
@@ -495,6 +548,12 @@ void sendPcap()
     static PcapMerge m;
 
     m.haveTa = reqHasArg("ta") && parseMacArg(reqArg("ta"), m.ta);
+    m.taIbss = false;
+
+    for (int i = 0; m.haveTa && i < MAX_NETWORKS; i++)
+        if (networks[i].valid && networks[i].ibss &&
+            memcmp(networks[i].bssid, m.ta, 6) == 0)
+            m.taIbss = true;
 
     /*
      * Which of the three buffers to export. The settings page

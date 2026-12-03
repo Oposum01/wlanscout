@@ -61,11 +61,7 @@ void runRoute(const struct ApiRoute &route)
     // server has forgotten the path once the answer is out
     strlcpy(statsPath, route.path, sizeof(statsPath));
 
-#if HEAP_PROBE
-    runProbed(route.path, route.handler);
-#else
     route.handler();
-#endif
 }
 
 #if ENABLE_ETHERNET
@@ -73,8 +69,8 @@ void runRoute(const struct ApiRoute &route)
 // The page, the API on port 80, uploads; from setup()
 void webServerSetup()
 {
-    server.on("/", HTTP_GET, PROBED(handleRoot));
-    server.on("/favicon.svg", HTTP_GET, PROBED(handleFavicon));
+    server.on("/", HTTP_GET, handleRoot);
+    server.on("/favicon.svg", HTTP_GET, handleFavicon);
     for (const ApiRoute &route : apiRoutes)
         server.on(route.path, HTTP_GET, [&route]() { runRoute(route); });
 
@@ -84,7 +80,7 @@ void webServerSetup()
     server.on("/api/snapshotimport", HTTP_POST, handleImportDone,
               handleImportUpload);
 
-    server.onNotFound(PROBED(handleNotFound));
+    server.onNotFound(handleNotFound);
 
     server.begin();
 

@@ -61,7 +61,8 @@ int main()
 
             beaconVersionFrame(entry);
 
-            const BeaconTrack *t = bvTrackOf(&entry.data[10]);
+            const uint8_t *owner = beaconOwner(entry.data);
+            const BeaconTrack *t = owner ? bvTrackOf(owner) : nullptr;
             if (t == nullptr)
                 printf("none stored=%%u\n", versionLog.frames);
             else
@@ -94,7 +95,9 @@ def harness(tmp_path_factory):
     code = "\n".join([
         cut(src, "struct MgmtFrameCopy\n{", "MgmtFrameCopy *mgmtQueue"),
         cut(src, "struct BvElem\n{", "BeaconTrack *beaconTracks = nullptr;"),
-        "BeaconTrack *beaconTracks = nullptr;"])
+        "BeaconTrack *beaconTracks = nullptr;",
+        cut(src, "bool isNanCluster(", "\n}\n") + "\n}\n",
+        cut(src, "const uint8_t *beaconOwner(", "\n}\n") + "\n}\n"])
 
     versions = cut(src, "static uint32_t bvFnv(", "void clearBeaconVersions()")
 
@@ -279,6 +282,60 @@ def test_only_beacons_from_the_bss_itself(harness):
               (100, beacon(SSID, addr3="02aabbccdd99")))
 
     assert got == [{"stored": "0"}, {"stored": "0"}]
+
+
+CLUSTER = "506f9a01aa5e"
+
+
+def test_a_nan_cluster_keeps_versions_under_its_id(harness):
+    # Two members, each from its own address, both for the cluster
+    got = run(harness,
+              (0, beacon(SSID, bssid="02aabbcc0001", addr3=CLUSTER)),
+              (100, beacon(SSID, bssid="02aabbcc0002", addr3=CLUSTER)))
+
+    assert got[0]["v"] == "1" and got[0]["stored"] == "1"
+    assert got[1]["v"] == "1" and got[1]["stored"] == "1"
+
+
+def nan(pref, rnd, hops):
+    # Master Indication, then Cluster: rank, hops, beacon time
+    attrs = ("00" + "0200" + "%02x%02x" % (pref, rnd) +
+             "01" + "0d00" + "aa5e0123456" + "7%02x%02x" % (rnd, pref) +
+             "%02x" % hops + "00000000")
+    return el(221, "506f9a13" + attrs)
+
+
+def test_nan_ranks_are_no_version(harness):
+    # Preference and random factor are drawn anew every few minutes
+    got = run(harness,
+              (0, beacon(SSID, nan(121, 13, 0), addr3=CLUSTER)),
+              (100, beacon(SSID, nan(121, 200, 1), addr3=CLUSTER)),
+              (200, beacon(SSID, nan(128, 200, 1), addr3=CLUSTER)))
+
+    assert [g["v"] for g in got] == ["1", "1", "1"]
+    assert got[-1]["ch"] == "0"
+
+
+def test_nan_sync_and_discovery_beacons_are_one_version(harness):
+    sync = beacon(SSID, addr3=CLUSTER).replace("6400" + "1104", "0002" + "1104")
+    disc = beacon(SSID, addr3=CLUSTER)
+    assert sync != disc
+
+    got = run(harness, (0, sync), (100, disc), (200, disc), (300, sync),
+              (400, sync))
+
+    assert [g["v"] for g in got] == ["1"] * 5
+    assert got[-1]["ch"] == "0"
+
+
+def test_nan_cluster_beacons_need_its_id():
+    src = sketch_text()
+
+    rx = cut(src, "    if (subtype == 8 && beaconSlots", "\n    }\n")
+    assert "isNanCluster(&entry.data[16])" in rx
+
+    # Neither configuration changes nor beacon gaps for a cluster
+    assert "== 8 && !isNanCluster(n.bssid) &&\n        !n.ibss)" in src
 
 
 def test_a_new_bss_takes_the_one_heard_longest_ago(harness):

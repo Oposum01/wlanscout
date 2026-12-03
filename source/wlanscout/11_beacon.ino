@@ -31,6 +31,31 @@ bool cfgIsMuted(const uint8_t *bssid)
     return false;
 }
 
+/*
+ * A NAN (Wi-Fi Aware) cluster ID, 50:6F:9A:01:xx:xx. Its beacons
+ * carry the cluster ID as BSSID and come from every device in the
+ * cluster, each from its own address, as sync beacons (512 TU) and
+ * discovery beacons (100 TU), on channel 6 and 149 often both.
+ */
+bool isNanCluster(const uint8_t *bssid)
+{
+    return bssid[0] == 0x50 && bssid[1] == 0x6F && bssid[2] == 0x9A &&
+           bssid[3] == 0x01;
+}
+
+/*
+ * Whose beacon it is: the sender (Addr2), for a NAN cluster the
+ * cluster ID (Addr3), under which it is listed. Null when neither:
+ * a frame that only names another BSS.
+ */
+const uint8_t *beaconOwner(const uint8_t *f)
+{
+    if (isNanCluster(&f[16]))
+        return &f[16];
+
+    return memcmp(&f[10], &f[16], 6) == 0 ? &f[10] : nullptr;
+}
+
 void cfgMuteLoad()
 {
     prefs.begin("analyzer", true);
@@ -1248,6 +1273,163 @@ bool csaWideOf(const uint8_t *ies, int ieLength, uint16_t &width,
            vhtWidthOf(wide, width, centre, centre2);
 }
 
+// An ad-hoc network's member, nullptr when not kept
+struct IbssMember *ibssMemberOf(const uint8_t *bssid, const uint8_t *mac)
+{
+    for (int i = 0; i < IBSS_MEMBERS; i++)
+    {
+        IbssMember &m = ibssMembers[i];
+
+        if (m.valid && memcmp(m.bssid, bssid, 6) == 0 &&
+            memcmp(m.mac, mac, 6) == 0)
+            return &m;
+    }
+
+    return nullptr;
+}
+
+// Notes a member's beacon; a full table drops the one heard last longest ago
+void ibssMemberNote(const uint8_t *bssid, const uint8_t *mac,
+                    uint8_t channel, int8_t rssi, uint32_t now)
+{
+    IbssMember *m = ibssMemberOf(bssid, mac);
+
+    if (m == nullptr)
+    {
+        uint32_t oldest = UINT32_MAX;
+
+        for (int i = 0; i < IBSS_MEMBERS; i++)
+        {
+            IbssMember &e = ibssMembers[i];
+
+            if (!e.valid || now - e.lastSeen > NETWORK_TIMEOUT_MS)
+            {
+                m = &e;
+                break;
+            }
+
+            if (e.lastSeen < oldest)
+            {
+                oldest = e.lastSeen;
+                m      = &e;
+            }
+        }
+
+        memset(m, 0, sizeof(*m));
+        memcpy(m->bssid, bssid, 6);
+        memcpy(m->mac, mac, 6);
+        m->valid = true;
+    }
+
+    m->channel  = channel;
+    m->rssi     = rssi;
+    m->lastSeen = now;
+}
+
+/*
+ * Whether this beacon of an ad-hoc network is the one its row
+ * shows: from the member shown so far, or from one that takes its
+ * place because that one went quiet or this one is clearly stronger.
+ * Otherwise a row of an IBSS in use on several channels jumped
+ * from channel to channel with every beacon heard.
+ */
+bool ibssShows(struct WiFiNetwork &n, bool isNew, const uint8_t *bssid,
+               const uint8_t *ta, uint8_t channel, int8_t rssi,
+               uint32_t now)
+{
+    static const uint8_t none[6] = { 0 };
+
+    ibssMemberNote(bssid, ta, channel, rssi, now);
+
+    bool take = isNew || memcmp(n.ibssShown, none, 6) == 0 ||
+                memcmp(n.ibssShown, ta, 6) == 0;
+
+    if (!take)
+    {
+        const IbssMember *shown = ibssMemberOf(bssid, n.ibssShown);
+
+        take = shown == nullptr ||
+               now - shown->lastSeen > IBSS_SHOWN_MS ||
+               rssi >= shown->rssi + IBSS_SHOWN_DB;
+    }
+
+    if (take)
+        memcpy(n.ibssShown, ta, 6);
+
+    return take;
+}
+
+/*
+ * How long the BSS Load's channel utilisation has been high: from
+ * the amber mark of the page (40 %) on, through red (70 %) without
+ * starting anew, so one time for both. A dip below has to last
+ * LOAD_UNDER_MS to end it, the value jumps from beacon to beacon;
+ * a BSS that drops the element ends it at once.
+ */
+#define LOAD_OVER_PCT 40
+#define LOAD_UNDER_MS 30000
+
+void loadOverUpdate(struct WiFiNetwork &n, int16_t util, uint32_t now)
+{
+    if (util < 0)
+    {
+        n.loadOverSince = n.loadUnderSince = 0;
+        return;
+    }
+
+    if (util >= LOAD_OVER_PCT)
+    {
+        if (!n.loadOverSince)
+            n.loadOverSince = now ? now : 1;
+
+        n.loadUnderSince = 0;
+        return;
+    }
+
+    if (!n.loadOverSince)
+        return;
+
+    if (!n.loadUnderSince)
+        n.loadUnderSince = now ? now : 1;
+    else if (now - n.loadUnderSince >= LOAD_UNDER_MS)
+        n.loadOverSince = n.loadUnderSince = 0;
+}
+
+/*
+ * The load average of the BSS Load's channel utilisation, the way
+ * Linux averages its run queue: each value decays exponentially with
+ * a time constant of 1, 5 and 15 min. The beacons come irregularly
+ * (the sweep is elsewhere in between), so the weight of a new value
+ * goes by the time since the last one, not by a count. The first
+ * value starts all three; a BSS that drops the element starts anew.
+ */
+void loadAvgUpdate(struct WiFiNetwork &n, int16_t util, uint32_t now)
+{
+    static const float tau[3] = { 60000.0f, 300000.0f, 900000.0f };
+
+    if (util < 0)
+    {
+        n.loadAvgAt = 0;
+        return;
+    }
+
+    if (!n.loadAvgAt)
+    {
+        for (int i = 0; i < 3; i++)
+            n.loadAvg[i] = util;
+    }
+    else
+    {
+        const float dt = (float)(now - n.loadAvgAt);
+
+        for (int i = 0; i < 3; i++)
+            n.loadAvg[i] += (1.0f - expf(-dt / tau[i])) *
+                            ((float)util - n.loadAvg[i]);
+    }
+
+    n.loadAvgAt = now ? now : 1;
+}
+
 /*
  * VHT Operation (192): channel width, then the two centre frequency
  * segments CCFS0 and CCFS1. Today's APs give 160 MHz as width 1 with
@@ -2042,6 +2224,19 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         n.nanAmPref   = -1;
     }
 
+    /*
+     * An ad-hoc network's other members are only noted: their
+     * beacons can come from another channel, with another clock
+     * and another configuration (ibssShows()). Kept alive by them
+     * all the same.
+     */
+    if ((capability & 0x0002) &&
+        !ibssShows(n, isNew, bssid, &frame[10], channel, rssi, millis()))
+    {
+        n.lastSeen = millis();
+        return;
+    }
+
     n.valid = true;
 
     memcpy(n.bssid, bssid, 6);
@@ -2178,14 +2373,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         memcpy(n.iw, iw, n.iwLen);
     }
 
-    int accLen = 0;
-
-    const uint8_t *acc = findVendorIE(ies, ieLength,
-                                      0x00, 0xA0, 0x40, 0x00, accLen);
-
-    if (acc != nullptr)
-        parseAppleDevice(acc, accLen, n);
-
+    parseDeviceIds(ies, ieLength, n);
     parseApExtras(ies, ieLength, n);
     parseWfaElements(ies, ieLength, n);
     parseRemoteId(ies, ieLength, n);
@@ -2206,7 +2394,9 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
                 count++;
         }
 
-        tsfWatch(n, tsf);
+        // An IBSS's members keep a clock each, as they started
+        if (!(capability & 0x0002))
+            tsfWatch(n, tsf);
     }
 
     collectUnknownElements(ies, ieLength, n.unknownIes,
@@ -2263,6 +2453,8 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
     n.wps            = wps;
     n.stations       = stations;
     n.channelUtil    = channelUtil;
+    loadOverUpdate(n, channelUtil, millis());
+    loadAvgUpdate(n, channelUtil, millis());
     n.beaconInterval = beaconInterval;
     n.ibss           = (capability & 0x0002) != 0;
 
@@ -2281,7 +2473,16 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
     memcpy(n.country, country, sizeof(n.country));
 
-    if (((frame[0] >> 4) & 0x0F) == 8)
+    /*
+     * Not for a NAN cluster: its members send beacons of two kinds
+     * with their own channel, standard and interval each, so every
+     * other beacon looked like a change and the gaps like a BSS
+     * beaconing too fast. Its beacon versions keep what changes.
+     * Nor for an IBSS: its members take turns with the beacon, a
+     * new member shown is no change, nor the gap while another sends.
+     */
+    if (((frame[0] >> 4) & 0x0F) == 8 && !isNanCluster(n.bssid) &&
+        !n.ibss)
     {
         configWatch(n, ies, ieLength);
         beaconGap(n, channelHint);

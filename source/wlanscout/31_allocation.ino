@@ -243,16 +243,6 @@ void applyPromiscuousFilter()
     filter.filter_mask =
         WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA;
 
-#if HEAP_PROBE_RX_ALL
-    filter.filter_mask |= WIFI_PROMIS_FILTER_MASK_CTRL |
-                          WIFI_PROMIS_FILTER_MASK_FCSFAIL;
-
-    wifi_promiscuous_filter_t ctrl;
-
-    ctrl.filter_mask = WIFI_PROMIS_CTRL_FILTER_MASK_ALL;
-    esp_wifi_set_promiscuous_ctrl_filter(&ctrl);
-#endif
-
     esp_err_t err = esp_wifi_set_promiscuous_filter(&filter);
 
     if (err != ESP_OK)

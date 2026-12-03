@@ -342,16 +342,6 @@ void handleNotFound();
 #define FILTER_CONTROL_FRAMES 1
 
 /*
- * For looking into heap dips: control frames and frames that failed
- * the FCS reach the callback as well, which counts them for the heap
- * probe and drops them at once, so a snapshot shows everything the
- * driver had to deal with. 0 for normal use.
- */
-#ifndef HEAP_PROBE_RX_ALL
-#define HEAP_PROBE_RX_ALL 0
-#endif
-
-/*
  * Receive buffers the WiFi driver may hold at once, each about 2.3 kB
  * of internal RAM. Arduino starts the driver with 32, and under bursts
  * of traffic the driver fills all of them before the callback sees a
@@ -692,7 +682,7 @@ void handleNotFound();
 #define ZB_HEADER_BYTES 24
 
 // Firmware version, shown in the header and in /api/live
-#define FW_VERSION "3.0.0"
+#define FW_VERSION "3.2.1"
 
 /*
  * Every build carries these markers, so an image can be told apart

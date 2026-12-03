@@ -28,7 +28,7 @@ is actually used with rather than what its beacon offers: whether a
 WPA3 transition AP really gets SAE clients or whether everyone falls
 back to PSK.
 
-**More anomaly hints.** The list reflects one person's idea of what
+**More [anomaly hints](anomalies.md).** The list reflects one person's idea of what
 matters in the field. See the [feedback note](background.md#how-this-was-built).
 
 **Decoding past Wi-Fi 7**, and **verifying UNII-4**, both described in

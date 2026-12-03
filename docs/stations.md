@@ -79,6 +79,16 @@ association requests by the same rules as for APs (see
 address, which names no vendor; their vendor elements still do, an
 iPhone for instance sends Apple's and Broadcom's.
 
+What a station says about itself in those requests is read as for an
+AP: the WPS device name, manufacturer, model and device type that
+printers, TVs, cameras and some phones send in their probe requests,
+the Wi-Fi Direct device name and type, the Apple Device IE of a car
+head unit, HP's printer element, a name, UUID or firmware version from
+a vendor element. The device type goes into *BEST GUESS* as *Device*,
+the name and UUID under the address, the rest into RADIO and, for
+WPS, SECURITY; the filter finds all of it (`wps`, `printer`,
+`smartphone`, a model name). The WPS serial number is never read.
+
 **PHY, NSS and Max width** describe what a station can do, read from
 the capability elements of its requests — not the channel it is on.
 A Wi-Fi 7 client on channel 36 can show 320 MHz: it supports that
@@ -132,7 +142,7 @@ table that are not there.
 
 **Excessive probing** is flagged as a rate rather than a count, since a
 station seen for an hour naturally has more probes than one seen for a
-minute. Above twenty probe requests a minute without an association the
+minute. From twenty probe requests a minute without an association the
 sensor can see, the tooltip says so. It is usually a device whose
 network is out of range, a captive-portal check on a loop, or a client
 stuck on a profile it will never find. The threshold is an estimate; if

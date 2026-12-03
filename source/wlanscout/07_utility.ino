@@ -265,21 +265,11 @@ uint16_t countSelectedChannels()
     return count;
 }
 
-/*
- * The channel tuned last and when, for the heap probe: a frame the
- * callback gets with another channel was received before the switch.
- */
-volatile uint8_t cbChannel  = 0;
-volatile int64_t cbSwitchUs = 0;
-
 void switchChannel(uint16_t index)
 {
     uint8_t channel = getChannelNumber(index);
 
     esp_err_t err = esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
-
-    cbSwitchUs = esp_timer_get_time();
-    cbChannel  = channel;
 
     if (err != ESP_OK)
     {

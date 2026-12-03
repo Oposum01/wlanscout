@@ -52,3 +52,14 @@ def test_nothing_announced_no_row(opened):
     # Announced by another AP
     assert announced(opened, [dict(SIX, reporter="02:00:00:00:00:99")])[0] \
         == []
+
+
+def test_announced_by_any_of_its_reporters(opened):
+    # The Plain AP is the second of two that announce it
+    lines = opened.js("""e => { const n = networks.find(x => x.ssid === 'Plain');
+        sixGhzList = [Object.assign({}, e, {reporter: '02:00:00:00:00:99',
+            reps: [['02:00:00:00:00:99', 'x', 1, 137, 0],
+                   [n.bssid, 'Plain', 36, 137, 0]]})];
+        return sixAnnouncedText(n); }""", SIX)
+
+    assert "ch 49" in lines

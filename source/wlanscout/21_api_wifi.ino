@@ -515,6 +515,21 @@ void sendNetworksJSON()
             outStr("]");
         }
 
+        if (n.mbSeen)
+        {
+            outStr(",\"mband\":[");
+            outNum(n.mbBand);
+            outStr(",");
+            outNum(n.mbClass);
+            outStr(",");
+            outNum(n.mbChannel);
+            outStr(",");
+            outMac(n.mbBssid);
+            outStr(",");
+            outNum(n.mbInterval);
+            outStr("]");
+        }
+
         if (n.mptInterval >= 0)
         {
             outStr(",\"mpt\":");
@@ -522,7 +537,10 @@ void sendNetworksJSON()
         }
 
         if (n.ibss)
+        {
             outStr(",\"ibss\":1");
+            outIbssMembers(n);
+        }
 
         if (n.atimWindow >= 0)
         {
@@ -559,39 +577,8 @@ void sendNetworksJSON()
             outStr("]");
         }
 
-        if (n.apName[0])
-        {
-            outStr(",\"apname\":");
-            outJSON(n.apName);
-        }
-
-        static const uint8_t noUuid[16] = {0};
-
-        if (memcmp(n.lancomUuid, noUuid, 16) != 0)
-        {
-            const uint8_t *u = n.lancomUuid;
-            char uuid[37];
-
-            snprintf(uuid, sizeof(uuid),
-                     "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-"
-                     "%02x%02x%02x%02x%02x%02x",
-                     u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7],
-                     u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]);
-            outStr(",\"uuid\":");
-            outJSON(uuid);
-        }
-
-        if (n.vendorFirmware[0])
-        {
-            outStr(",\"vfw\":");
-            outJSON(n.vendorFirmware);
-        }
-
-        if (n.camKit[0])
-        {
-            outStr(",\"camkit\":");
-            outJSON(n.camKit);
-        }
+        // Names, maker, model, device type, see parseDeviceIds()
+        outDeviceIds(n);
 
         if (n.acmMask >= 0)
         {
@@ -813,17 +800,6 @@ void sendNetworksJSON()
             outStr("}");
         }
 
-        if (n.p2pSeen)
-        {
-            outStr(",\"p2p\":[");
-            outNum(n.p2pDevCap);
-            outStr(",");
-            outNum(n.p2pGroupCap);
-            outStr(",");
-            outJSON(n.p2pName);
-            outStr("]");
-        }
-
         if (n.nanPref >= 0 || n.nanAmPref >= 0)
         {
             outStr(",\"nan\":[");
@@ -837,21 +813,6 @@ void sendNetworksJSON()
             outStr(",");
             outNum(n.nanHops);
             outStr("]");
-        }
-
-        if (n.pdtCat)
-        {
-            outStr(",\"pdt\":[");
-            outNum(n.pdtCat);
-            outStr(",");
-            outNum(n.pdtSub);
-            outStr("]");
-        }
-
-        if (n.wfdInfo >= 0)
-        {
-            outStr(",\"wfd\":");
-            outNum(n.wfdInfo);
         }
 
         if (n.mboSeen)
@@ -879,45 +840,6 @@ void sendNetworksJSON()
         {
             outStr(",\"omn\":");
             outNum(n.omn);
-        }
-
-        if (n.wpsName[0])
-        {
-            outStr(",\"wpsname\":");
-            outJSON(n.wpsName);
-        }
-
-        // Manufacturer, model name, model number
-        if (n.wpsMaker[0] || n.wpsModel[0] || n.wpsModelNo[0])
-        {
-            outStr(",\"wpsdev\":[");
-            outJSON(n.wpsMaker);
-            outStr(",");
-            outJSON(n.wpsModel);
-            outStr(",");
-            outJSON(n.wpsModelNo);
-            outStr("]");
-        }
-
-        if (n.hpModel[0])
-        {
-            outStr(",\"hp\":[");
-            outJSON(n.hpModel);
-            outStr(",");
-            outJSON(n.hpNumber);
-            outStr("]");
-        }
-
-        // "acc": ["My SEAT 4624","SEAT","SE3821"], Apple Device IE
-        if (n.acc)
-        {
-            outStr(",\"acc\":[");
-            outJSON(n.accName);
-            outStr(",");
-            outJSON(n.accMaker);
-            outStr(",");
-            outJSON(n.accModel);
-            outStr("]");
         }
 
         outVendorOuis(n.vendorOui, n.vendorOuiCount);
@@ -1164,6 +1086,26 @@ void sendNetworksJSON()
         outStr(",\"util\":");
         outNum(n.channelUtil);
 
+        // Its load average over 1, 5 and 15 min, in %
+        if (n.loadAvgAt && n.channelUtil >= 0)
+        {
+            outStr(",\"uavg\":[");
+            for (int i = 0; i < 3; i++)
+            {
+                if (i)
+                    outStr(",");
+                outNum(lroundf(n.loadAvg[i]));
+            }
+            outStr("]");
+        }
+
+        // Seconds the load has been at or above 40 %, now as well
+        if (n.loadOverSince && n.channelUtil >= LOAD_OVER_PCT)
+        {
+            outStr(",\"uover\":");
+            outNum((millis() - n.loadOverSince) / 1000);
+        }
+
         outStr(",\"clients\":");
         outNum(countClients(n.bssid));
 
@@ -1248,14 +1190,49 @@ void sendNetworksJSON()
             outStr(",\"shortssid\":");
             outNum((long)e.shortSsid);
 
+            // The one that reported last, as before, then all of
+            // them heard within the minute
+            SixReporter &last = e.reps[e.latest];
+
             outStr(",\"reporter\":");
-            outMac(e.reporter);
+            outMac(last.bssid);
 
             outStr(",\"repssid\":");
-            outJSON(e.reporterSsid);
+            outJSON(last.ssid);
 
             outStr(",\"repch\":");
-            outNum(e.reporterChannel);
+            outNum(last.channel);
+
+            outStr(",\"reps\":[");
+
+            bool firstRep = true;
+
+            for (int k = 0; k < SIXG_REPORTERS; k++)
+            {
+                SixReporter &r = e.reps[k];
+
+                if (!r.valid || now - r.lastSeen > NETWORK_TIMEOUT_MS)
+                    continue;
+
+                if (!firstRep)
+                    outStr(",");
+
+                firstRep = false;
+
+                outStr("[");
+                outMac(r.bssid);
+                outStr(",");
+                outJSON(r.ssid);
+                outStr(",");
+                outNum(r.channel);
+                outStr(",");
+                outNum(r.opClass);
+                outStr(",");
+                outNum((now - r.lastSeen) / 1000);
+                outStr("]");
+            }
+
+            outStr("]");
 
             outStr(",\"reports\":");
             outNum(e.reports);
@@ -1312,6 +1289,114 @@ void outVendorOuis(const uint8_t (*list)[4], uint8_t count)
     }
 
     outStr("]");
+}
+
+/*
+ * What a device says about itself (DeviceIds), the same keys for an
+ * AP in /api/networks and a station in /api/clients: "apname",
+ * "uuid", "vfw", "camkit", "p2p", "pdt", "wfd", "wpsname", "wpsdev",
+ * "hp", "acc", each only when seen.
+ */
+void outDeviceIds(const struct DeviceIds &n)
+{
+    if (n.apName[0])
+    {
+        outStr(",\"apname\":");
+        outJSON(n.apName);
+    }
+
+    static const uint8_t noUuid[16] = {0};
+
+    if (memcmp(n.lancomUuid, noUuid, 16) != 0)
+    {
+        const uint8_t *u = n.lancomUuid;
+        char uuid[37];
+
+        snprintf(uuid, sizeof(uuid),
+                 "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-"
+                 "%02x%02x%02x%02x%02x%02x",
+                 u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7],
+                 u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]);
+        outStr(",\"uuid\":");
+        outJSON(uuid);
+    }
+
+    if (n.vendorFirmware[0])
+    {
+        outStr(",\"vfw\":");
+        outJSON(n.vendorFirmware);
+    }
+
+    if (n.camKit[0])
+    {
+        outStr(",\"camkit\":");
+        outJSON(n.camKit);
+    }
+
+    if (n.p2pSeen)
+    {
+        outStr(",\"p2p\":[");
+        outNum(n.p2pDevCap);
+        outStr(",");
+        outNum(n.p2pGroupCap);
+        outStr(",");
+        outJSON(n.p2pName);
+        outStr("]");
+    }
+
+    if (n.pdtCat)
+    {
+        outStr(",\"pdt\":[");
+        outNum(n.pdtCat);
+        outStr(",");
+        outNum(n.pdtSub);
+        outStr("]");
+    }
+
+    if (n.wfdInfo >= 0)
+    {
+        outStr(",\"wfd\":");
+        outNum(n.wfdInfo);
+    }
+
+    if (n.wpsName[0])
+    {
+        outStr(",\"wpsname\":");
+        outJSON(n.wpsName);
+    }
+
+    // Manufacturer, model name, model number
+    if (n.wpsMaker[0] || n.wpsModel[0] || n.wpsModelNo[0])
+    {
+        outStr(",\"wpsdev\":[");
+        outJSON(n.wpsMaker);
+        outStr(",");
+        outJSON(n.wpsModel);
+        outStr(",");
+        outJSON(n.wpsModelNo);
+        outStr("]");
+    }
+
+    if (n.hpModel[0])
+    {
+        outStr(",\"hp\":[");
+        outJSON(n.hpModel);
+        outStr(",");
+        outJSON(n.hpNumber);
+        outStr("]");
+    }
+
+    // "acc": ["My SEAT 4624","SEAT","SE3821"], Apple Device IE
+    if (n.acc)
+    {
+        outStr(",\"acc\":[");
+        outJSON(n.accName);
+        outStr(",");
+        outJSON(n.accMaker);
+        outStr(",");
+        outJSON(n.accModel);
+        outStr("]");
+    }
 }
 
 void outClientObject(ClientEntry &c, uint32_t now)
@@ -1492,6 +1577,9 @@ void outClientObject(ClientEntry &c, uint32_t now)
         outUnknownElements(c.unknownIes, c.unknownSeen, c.unknownCount);
 
         outVendorOuis(c.vendorOui, c.vendorOuiCount);
+
+        // Names, maker, model, device type, as for an AP
+        outDeviceIds(c);
 
         outMlo(c.mlo);
 
@@ -1749,3 +1837,40 @@ void sendAssocHistoryJSON()
 }
 
 // ============================================================
+
+/*
+ * "ibssm": the members of an ad-hoc network heard within the
+ * network timeout, [address, channel, RSSI, seconds ago, 1 for the
+ * member whose beacons the row shows].
+ */
+void outIbssMembers(const struct WiFiNetwork &n)
+{
+    uint32_t now   = millis();
+    bool     first = true;
+
+    for (int i = 0; i < IBSS_MEMBERS; i++)
+    {
+        const IbssMember &m = ibssMembers[i];
+
+        if (!m.valid || memcmp(m.bssid, n.bssid, 6) != 0 ||
+            now - m.lastSeen > NETWORK_TIMEOUT_MS)
+            continue;
+
+        outStr(first ? ",\"ibssm\":[[" : ",[");
+        first = false;
+
+        outMac(m.mac);
+        outStr(",");
+        outNum(m.channel);
+        outStr(",");
+        outNum(m.rssi);
+        outStr(",");
+        outNum((now - m.lastSeen) / 1000);
+        outStr(",");
+        outNum(memcmp(m.mac, n.ibssShown, 6) == 0 ? 1 : 0);
+        outStr("]");
+    }
+
+    if (!first)
+        outStr("]");
+}

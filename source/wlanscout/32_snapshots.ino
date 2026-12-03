@@ -421,8 +421,6 @@ bool takeSnapshot(struct SnapInfo &taken)
     if (!catalogFsOk)
         return false;
 
-    FLASH_TIMED("snapshot");
-
     SnapInfo list[SNAP_KEEP + 4];
 
     uint8_t count = listSnapshots(list, SNAP_KEEP + 4);

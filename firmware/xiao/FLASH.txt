@@ -1,4 +1,4 @@
-wlanscout firmware 3.0.0 for the Seeed Studio XIAO ESP32-C5 (8 MB flash, PSRAM enabled)
+wlanscout firmware 3.2.1 for the Seeed Studio XIAO ESP32-C5 (8 MB flash, PSRAM enabled)
 
 Built with BOARD_ID "xiao" and Ethernet off (config.h). Partition
 table: two 3.25 MB firmware slots (app0/app1) for updates from the page

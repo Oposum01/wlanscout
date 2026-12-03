@@ -751,6 +751,17 @@ tbody tr.assocSeen.highlight {
     #tip .tipClose {
         display: block;
     }
+
+    /* Tabs a finger can hit: 18 px high was too little */
+    #tip .tipTabs {
+        gap: 8px;
+    }
+
+    #tip .tipTab {
+        font-size: 13px;
+        min-height: 36px;
+        padding: 6px 14px;
+    }
 }
 
 /* Pinned by a click: it takes the mouse, see pinOnClick() */
@@ -862,6 +873,17 @@ th {
     color: #fff;
 }
 
+/* A recording's graphs opened in Settings, Capture, under its row */
+.watchView {
+    max-width: min(640px, calc(100vw - 50px));
+    padding: 2px 0 8px;
+
+    /* On a phone the table is wider than the screen and scrolls
+       sideways: the graphs stay on screen at its left edge */
+    position: sticky;
+    left: 0;
+}
+
 /* Graphs recorded on the sensor, in the network table */
 .wkBadge {
     color: #4ea3d8;
@@ -873,7 +895,8 @@ th {
     vertical-align: -0.12em;
 }
 
-#tip .graphCtl {
+#tip .graphCtl,
+.watchView .graphCtl {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -888,7 +911,8 @@ th {
     border-style: dashed;
 }
 
-#tip .tipGraph canvas {
+#tip .tipGraph canvas,
+.watchView .tipGraph canvas {
     display: block;
     width: 100%;
     height: 72px;
@@ -932,6 +956,25 @@ th {
         gap: 4px;
     }
 
+    /* Snapshot and bell stay together on the title line, at the
+       right edge: the version badge and paused badge take the next
+       line, whatever their width (PAUSED) */
+    #snapBtn {
+        order: 1;
+        margin-left: auto;
+    }
+
+    .bellWrap {
+        order: 1;
+        margin-left: -4px;
+    }
+
+    #version,
+    #pausedBadge,
+    .headerButtons {
+        order: 2;
+    }
+
     .headerButtons button {
         padding: 5px 6px;
         font-size: 13px;
@@ -945,7 +988,8 @@ th {
 }
 
 /* Tooltip sections: a dim heading, then label / value rows */
-#tip .tipSec {
+#tip .tipSec,
+.watchView .tipSec {
     color: #888;
     font-size: 10px;
     letter-spacing: 0.08em;
@@ -1037,6 +1081,19 @@ button.pending {
     border-color: #8f5a5a;
 }
 
+/* Title, snapshot and bell on one line down to a 320 px screen */
+@media (max-width: 400px) {
+    header h1 {
+        font-size: 18px;
+    }
+}
+
+@media (max-width: 350px) {
+    header h1 {
+        font-size: 14px;
+    }
+}
+
 /* The network count once the sensor's table is full */
 .atCap {
     color: #e05050;
@@ -1113,6 +1170,22 @@ button.pending {
 
 .changesPanel .chg.new b::before {
     content: "\2022 ";
+}
+
+/* New firmware, pinned at the top of the bell's list */
+.changesPanel .chg.update {
+    color: #cfe9d0;
+}
+
+.changesPanel .chg.update b {
+    color: #7fd483;
+}
+
+/* The update button while a newer release is there */
+button.updateReady {
+    background: #24642b;
+    border-color: #3f9a48;
+    color: #fff;
 }
 
 .pausedBadge {
@@ -2544,7 +2617,8 @@ The Graphs tab of a pinned tooltip records its BSS while it is open.
 With <i>keep recording without this tab</i> the sensor goes on
 without it, also after a restart (the samples start anew then), until
 it is unticked or stopped here. Four at most at once, 24 hours each;
-<i>CSV</i> gives the samples, one line per 5 s step.
+<i>View</i> opens its graphs under it, <i>CSV</i> gives
+the samples, one line per 5 s step.
 </div>
 
 <table>
@@ -3939,6 +4013,10 @@ function showSettingsTab(tab)
     if (!SETTINGS_TABS.includes(tab))
         tab = "sensor";
 
+    // A recording's graphs open in Capture end with it
+    if (tab !== "capture")
+        closeWatchView();
+
     document.querySelectorAll("#setTabs button").forEach(b =>
         b.classList.toggle("active", b.dataset.tab === tab));
 
@@ -3980,6 +4058,9 @@ function setHint(id, text)
 
 function applyModeUI()
 {
+    if (uiPage !== "settings")
+        closeWatchView();
+
     const views = {
         wifi: "wifiMode",
         ble: "bleMode",
@@ -6095,7 +6176,19 @@ function letTapThrough(tip)
 
 function hideTip()
 {
-    if (tipPinned && /^mouse/.test((window.event || {}).type || ""))
+    const type = (window.event || {}).type || "";
+
+    if (tipPinned && /^mouse/.test(type))
+        return;
+
+    /*
+     * A tap makes up mouse events too: one on the tooltip moved the
+     * "mouse" from the graph or row below into it, which saw it leave
+     * and closed the tooltip, and the click that followed went to
+     * what was under it then, often another network on the graph.
+     * On a touch screen a tap elsewhere or the close button close it.
+     */
+    if (lastPointerType !== "mouse" && /^mouse/.test(type))
         return;
 
     tipPinned = false;
@@ -6347,25 +6440,29 @@ function bvDiff(older, newer, volatile)
         return h.length > 96 ? h.slice(0, 96) + "\u2026" : h;
     };
 
+    // Each line opens to the element's octets: both versions of a
+    // changed one, the added or the dropped one alone
+    const line = (sign, colour, k, octets) =>
+        "<details><summary" +
+        (colour ? " style='color:" + colour + "'" : "") + ">" + sign +
+        " " + escapeHTML(k) + "</summary><code>" + octets +
+        "</code></details>";
+
     b.forEach((v, k) =>
     {
         if (!a.has(k))
-            lines.push("<span style='color:#7c7'>+ " + escapeHTML(k) +
-                       "</span>");
+            lines.push(line("+", "#7c7", k, hex(v)));
         else if (hexOf(a.get(k)) !== hexOf(v))
-            lines.push("<details><summary>~ " + escapeHTML(k) +
-                       "</summary><code>" + hex(a.get(k)) + "<br>" +
-                       hex(v) + "</code></details>");
+            lines.push(line("~", "", k, hex(a.get(k)) + "<br>" + hex(v)));
     });
 
     a.forEach((v, k) =>
     {
         if (!b.has(k))
-            lines.push("<span style='color:#d08080'>\u2212 " +
-                       escapeHTML(k) + "</span>");
+            lines.push(line("\u2212", "#d08080", k, hex(v)));
     });
 
-    return lines.length ? lines.join("<br>")
+    return lines.length ? lines.join("")
                         : "<span class='dim'>no difference in the " +
                           "octets kept (the beacon was cut off, or " +
                           "the change was in an element now left out)" +
@@ -8015,6 +8112,8 @@ function matchesFilter(n)
         omnText(n) ? "operating mode " + omnText(n) : "",
         isNan(n) || n.nan ? "nan cluster wi-fi aware " + nanText(n) : "",
         quietText(n) ? "quiet " + quietText(n) : "",
+        n.mband ? "multi-band fst " + multiBandText(n) +
+            (n.mband[0] === 5 ? " 60ghz 60 ghz wigig dmg" : "") : "",
         aacText(n) ? "admission " + aacText(n) : "",
         apMakers(n).makers.join(" "),
         n.acc ? "apple accessory carplay headunit " + appleAccText(n) : "",
@@ -8146,10 +8245,12 @@ function bellChanges()
 
 function fillBell()
 {
-    const from   = cfgSeenFrom();
-    const unread = bellGroups()
+    const from    = cfgSeenFrom();
+    const changes = bellGroups()
         .filter(g => g.numbers.some(n => n > from)).length;
-    const count  = document.getElementById("bellCount");
+    const update  = updateUnseen();
+    const unread  = changes + (update ? 1 : 0);
+    const count   = document.getElementById("bellCount");
 
     count.innerText = unread > 99 ? "99+" : String(unread);
 
@@ -8162,9 +8263,78 @@ function fillBell()
         ? ""
         : snapshotView
         ? "Configuration changes up to this snapshot"
-        : unread
-        ? unread + " new configuration change" + (unread === 1 ? "" : "s")
+        : changes
+        ? changes + " new configuration change" + (changes === 1 ? "" : "s") +
+          (update ? ", new firmware" : "")
+        : update
+        ? "New firmware v" + updateLatest.version
         : "Configuration changes of the BSSs";
+}
+
+/*
+ * New firmware for this sensor, from the update check (GitHub Pages):
+ * pinned at the top of the bell's list as long as it is newer than
+ * what runs, counted once until the list was opened.
+ */
+function updateOffered()
+{
+    return !snapshotView && !!updateLatest && !!sensorFirmware &&
+        versionNewer(updateLatest.version, sensorFirmware);
+}
+
+function updateSeen()
+{
+    try { return localStorage.getItem("wlanscout.updateSeen") || ""; }
+    catch (e) { return ""; }
+}
+
+function updateUnseen()
+{
+    return updateOffered() && updateSeen() !== updateLatest.version;
+}
+
+function updateEntry()
+{
+    if (!updateOffered())
+        return "";
+
+    return "<div class='chg update" + (updateUnseen() ? " new" : "") +
+        "' onclick='window.openUpdate()'>" +
+        "<b>New firmware v" + escapeHTML(updateLatest.version) + "</b> " +
+        "<span class='dim'>this sensor runs v" + escapeHTML(sensorFirmware) +
+        "</span><br>Install it under Settings, Sensor</div>";
+}
+
+// The pinned entry clicked: Settings, Sensor, where the button is
+function openUpdate()
+{
+    document.getElementById("changesPanel").classList.remove("open");
+
+    showSettings("sensor");
+
+    fillBell();
+}
+
+window.openUpdate = openUpdate;
+
+// The update check answered: the bell and its open list follow,
+// only when what it offers changed
+let bellUpdateShown = "";
+
+function refreshBellUpdate()
+{
+    const now = updateOffered()
+        ? updateLatest.version + "|" + sensorFirmware : "";
+
+    if (now === bellUpdateShown)
+        return;
+
+    bellUpdateShown = now;
+
+    fillBell();
+
+    if (document.getElementById("changesPanel").classList.contains("open"))
+        fillChanges(snapshotView ? Infinity : cfgSeenFrom());
 }
 
 /*
@@ -8322,6 +8492,7 @@ function fillChanges(newFrom)
         (on ? "unmute" : "mute") + "</a>";
 
     panel.innerHTML =
+        updateEntry() +
         "<b>Configuration changes</b>" +
         (bellChanges().length
             ? bellGroups().map(g =>
@@ -8416,6 +8587,10 @@ function toggleChanges()
         {
             localStorage.setItem("wlanscout.cfgSeen", JSON.stringify(
                 { boot: cfgList.boot, seq: cfgList.seq }));
+
+            if (updateOffered())
+                localStorage.setItem("wlanscout.updateSeen",
+                                     updateLatest.version);
         }
         catch (e)
         {
@@ -8652,9 +8827,9 @@ function drawLoadHatch(ctx, bands, nets, top, bottom)
 
 /*
  * Amber at the floor, red towards full. The opacity rises
- * with it as well, so a busy channel reads as busy even at a
- * glance, without the hatch ever competing with the network
- * outlines in front of it.
+ * with it as well, from 40 to 100 % without a step, so a busy
+ * channel reads as busy even at a glance, without the hatch
+ * ever competing with the network outlines in front of it.
  */
 function hatchRect(ctx, x0, x1, top, bottom, util)
 {
@@ -8662,14 +8837,15 @@ function hatchRect(ctx, x0, x1, top, bottom, util)
         return;
 
     /*
-     * Amber from 40 %, red from 70 %. Two steps rather than a
-     * continuous ramp, because a reader should be able to say
-     * which band a stretch is in without a colour key.
+     * Amber from 40 %, red from 70 %. Two colour steps rather than
+     * a continuous ramp, because a reader should be able to say
+     * which band a stretch is in without a colour key. The density
+     * does rise all the way from 40 to 100 %, across the step, so
+     * 70 % never looks fainter than 69 %.
      */
     const red = (util >= 70);
 
-    const t = Math.min(1, Math.max(0,
-        red ? (util - 70) / 30 : (util - 40) / 30));
+    const t = Math.min(1, Math.max(0, (util - 40) / 60));
 
     ctx.save();
 
@@ -10096,13 +10272,6 @@ function networkNotes(n)
             "DFS channel under ETSI rules: the AP has to leave " +
             "it within 10 s of a radar detection and may not " +
             "come back for 30 minutes"]);
-    }
-
-    if (n.util >= 60)
-    {
-        notes.push([blue,
-            "Channel utilisation " + n.util + " %, as reported " +
-            "by the AP itself in the BSS Load element"]);
     }
 
     // ---- odd but harmless -------------------------------
@@ -11930,6 +12099,7 @@ function networkTooltip(n)
         ["TWT", twtText(n)],
         ["Basic rates", basicRateText(n)],
         ["Ad-hoc", ibssText(n)],
+        ["Members", ibssMembersText(n)],
         ["NAN", nanText(n)],
         ["QoS Mgmt", wfaCapaText(n.wfacapa)],
         ["BSS colour", bssColorText(n)],
@@ -11939,6 +12109,7 @@ function networkTooltip(n)
         ["Apple accessory", escapeHTML(appleAccText(n))],
         ["Operating mode", omnText(n)],
         ["6 GHz", sixAnnouncedText(n)],
+        ["Multi-band", escapeHTML(multiBandText(n))],
         ["Wi-Fi Direct", escapeHTML(p2pText(n))],
         ["Printer", escapeHTML(printerText(n))]
     ]);
@@ -12067,8 +12238,10 @@ function networkTooltip(n)
                 " observed",
             n.sta >= 0
                 ? "BSS Load " + n.sta + " stations" +
-                  (n.util >= 0 ? ", " + n.util + " % channel utilisation" : "")
+                  (n.util >= 0 ? ", " + n.util + " % channel utilisation" +
+                                 loadOverText(n) : "")
                 : "no BSS load element",
+            loadAvgText(n),
             "beacon " + n.bi + " TU (" + (n.bi * 1.024).toFixed(0) + " ms)" +
                 (n.dtim ? ", DTIM " + dtimText(n) : "")])],
         ["Beacon gaps", beaconGapText(n)],
@@ -12419,6 +12592,33 @@ function bandOfChannel(ch)
 }
 
 /*
+ * Multi-band (158), [band ID, operating class, channel, BSSID,
+ * beacon interval]: a BSS of the same AP on another band, which a
+ * station can move to by Fast Session Transfer. "60 GHz (802.11ad):
+ * channel 2 (60.48 GHz), BSSID …, beacon 100 TU"
+ */
+const MULTI_BANDS = {
+    0: "TV white spaces", 1: "sub-1 GHz", 2: "2.4 GHz", 3: "3.6 GHz",
+    4: "5 GHz", 5: "60 GHz (802.11ad)", 6: "45 GHz", 7: "6 GHz"
+};
+
+function multiBandText(n)
+{
+    if (!n.mband)
+        return "";
+
+    const [band, , channel, bssid, interval] = n.mband;
+
+    // 60 GHz channels are 2.16 GHz wide from 58.32 GHz on
+    const centre = band === 5 && channel >= 1 && channel <= 8
+        ? " (" + (56.16 + 2.16 * channel).toFixed(2) + " GHz)" : "";
+
+    return (MULTI_BANDS[band] || "band " + band) + ": channel " +
+           channel + centre + ", BSSID " + bssid +
+           (interval ? ", beacon " + interval + " TU" : "");
+}
+
+/*
  * The 6 GHz BSSs this AP announces in its Reduced Neighbor Report,
  * one line each; the sensor cannot tune there, so they are only
  * announced, never heard.
@@ -12426,7 +12626,7 @@ function bandOfChannel(ch)
 function sixAnnouncedText(n)
 {
     return sixGhzList
-        .filter(e => e.reporter === n.bssid)
+        .filter(e => sixAnnouncedBy(e, n.bssid))
         .sort((a, b) => a.ch - b.ch)
         .map(e => [
             "ch " + e.ch,
@@ -12461,7 +12661,8 @@ function mldLinksText(n)
     const bssids = networks.filter(o => o.mld === n.mld).map(o => o.bssid);
 
     sixGhzList
-        .filter(e => bssids.includes(e.reporter) && e.ssid === n.ssid)
+        .filter(e => bssids.some(b => sixAnnouncedBy(e, b)) &&
+                     e.ssid === n.ssid)
         .forEach(e =>
             links.push("6 GHz ch " + e.ch + " " + e.bssid +
                        " (announced only)"));
@@ -12853,6 +13054,11 @@ function clientTooltip(c, snapshot = false)
                 ? " at the last association request"
                 : " \u00b7 last seen " + c.age + " s ago");
 
+    // What it says about itself in its requests, as an AP does
+    html += (c.apname ? "<br>Name: " + escapeHTML(c.apname) : "") +
+            (c.uuid ? "<br>UUID: " + escapeHTML(c.uuid) : "") +
+            (c.vfw ? "<br>Firmware: " + escapeHTML(c.vfw) : "");
+
     // ---- radio ------------------------------------------
 
     const owner = mldLinkOwner[c.mac];
@@ -12876,6 +13082,10 @@ function clientTooltip(c, snapshot = false)
         ["Also", join([c.wmm ? "WMM" : "", c.band6 ? "6 GHz" : ""])],
         ["QoS Mgmt", wfaCapaText(c.wfacapa)],
         ["Vendor IEs", vendorOuiText(c)],
+        ["Camera kit", c.camkit ? escapeHTML(camKitText(c.camkit)) : ""],
+        ["Apple accessory", escapeHTML(appleAccText(c))],
+        ["Wi-Fi Direct", escapeHTML(p2pText(c))],
+        ["Printer", escapeHTML(printerText(c))],
         ["AWDL", awdlOfStation(c.mac)
             ? escapeHTML(awdlClassText(awdlOfStation(c.mac).cls)) +
               " \u00b7 AWDL address " + awdlOfStation(c.mac).mac : ""]
@@ -12883,11 +13093,19 @@ function clientTooltip(c, snapshot = false)
 
     // ---- security ---------------------------------------
 
+    // WPS as for an AP: the name and model from its requests
+    const wps = [
+        c.wpsname ? "device \u201c" + escapeHTML(c.wpsname) + "\u201d"
+                  : "",
+        wpsDeviceText(c) ? "\u201c" + escapeHTML(wpsDeviceText(c)) +
+                           "\u201d" : ""].filter(x => x).join(", ");
+
     html += tipSection("SECURITY", [
         [null, join([
             c.akm ? "AKM " + escapeHTML(c.akm) : "",
             c.cipher ? "cipher " + escapeHTML(c.cipher) : "",
             c.pmf ? "PMF" : ""])],
+        ["WPS", wps],
         ["Selected", rsnSelText(c.rsnsel)
             ? rsnSelText(c.rsnsel) + " (RSN selection, from assoc request)"
             : ""]
@@ -13198,6 +13416,60 @@ function stretchChannels(f0, f1)
 }
 
 
+/*
+ * How long the stretch has been at 40 % or more and its load average,
+ * from what the sensor counts per BSS: the stretch is the busiest
+ * reporter at each moment, so its time is at least that of the
+ * reporter over the limit longest, and each of its averages is the
+ * highest of the reporters'. Firmware before it sends neither.
+ */
+function stretchLoadText(nets)
+{
+    const over = nets.filter(n => n.uover !== undefined)
+                     .sort((a, b) => b.uover - a.uover)[0];
+    const avgs = nets.filter(n => Array.isArray(n.uavg) &&
+                                  n.uavg.length === 3);
+
+    let html = "";
+
+    if (over)
+        html += "At 40 % or more for " +
+                (nets.length > 1 ? "at least " : "") +
+                "<span style='color:" + loadOverColour(over) + "'>" +
+                loadOverDuration(over.uover) + "</span><br>";
+
+    if (avgs.length)
+        html += "<span title='channel utilisation averaged over 1, 5 " +
+                "and 15 minutes like the Linux load average; with more " +
+                "than one reporter the highest of each'>Load average " +
+                [0, 1, 2].map(i => Math.max(...avgs.map(n => n.uavg[i])))
+                         .join(", ") +
+                " %</span> <span class='dim'>(1, 5, 15 min)</span><br>";
+
+    return html;
+}
+
+/*
+ * A reporter's own time and averages, on a line of their own under
+ * it, indented: at the end of its line they broke anywhere
+ */
+function reporterLoadLine(n)
+{
+    const parts = [];
+
+    if (n.uover !== undefined)
+        parts.push("<span style='color:" + loadOverColour(n) + "'>\u2265 40 % " +
+                   "for " + loadOverDuration(n.uover) + "</span>");
+
+    if (Array.isArray(n.uavg) && n.uavg.length === 3)
+        parts.push("<span class='dim'>avg " + n.uavg.join(", ") + "</span>");
+
+    return parts.length
+        ? "<div style='margin:0 0 2px 1.2em;white-space:nowrap'>" +
+          parts.join(" \u00b7 ") + "</div>"
+        : "";
+}
+
 function loadTooltip(r)
 {
     const where = r.f0 !== undefined
@@ -13209,6 +13481,8 @@ function loadTooltip(r)
         "<b>Reported airtime " + (r.parts ? "up to " : "") + r.util +
         " %</b>" + (where ? " on " + where : "") + "<br>" +
         "Busiest reporter over this stretch of spectrum.<br>";
+
+    html += stretchLoadText(r.nets);
 
     // Parts with another busiest reporter, lowest frequency first
     if (r.parts)
@@ -13227,7 +13501,7 @@ function loadTooltip(r)
                 escapeHTML(n.bssid) + ": " + n.util + " % (channel " +
                 n.channel + ", " + bandwidthText(n.bandwidth) +
                 (xloadPlausible(n) ? "; " + secondaryBusyText(n) : "") +
-                ")<br>";
+                ")<br>" + reporterLoadLine(n);
         });
 
     html +=
@@ -14880,6 +15154,32 @@ function ibssText(n)
 
 
 /*
+ * The channels an ad-hoc network's other members were heard on,
+ * besides the one of the member the row shows. "ibssm" from the
+ * firmware: [address, channel, RSSI, seconds ago, 1 for the shown one].
+ */
+function ibssOtherChannels(n)
+{
+    return [...new Set((n.ibssm || []).map(m => m[1]))]
+        .filter(ch => ch !== n.channel)
+        .sort((a, b) => a - b);
+}
+
+
+// One line per member, the shown one marked
+function ibssMembersText(n)
+{
+    return (n.ibssm || [])
+        .slice()
+        .sort((a, b) => b[4] - a[4] || a[1] - b[1] || b[2] - a[2])
+        .map(([mac, ch, rssi, ago, shown]) =>
+            mac + " \u00b7 channel " + ch + " \u00b7 " + rssi + " dBm \u00b7 " +
+            ago + " s ago" + (shown ? " (shown)" : ""))
+        .join("<br>");
+}
+
+
+/*
  * The same idea as the Features column on the stations page,
  * for the AP side. Only things a client would act on: what it
  * can use for roaming, and whether management frames are
@@ -15016,6 +15316,10 @@ function cellText(n, key)
 
     if (key === "band")
         return isBand24(n.channel) ? "2.4 GHz" : "5 GHz";
+
+    // An ad-hoc network heard on other channels as well: "11 (+1, 44)"
+    if (key === "channel" && ibssOtherChannels(n).length)
+        return n.channel + " (+" + ibssOtherChannels(n).join(", ") + ")";
 
     if (key === "bandwidth")
         return bandwidthText(n.bandwidth);
@@ -15336,7 +15640,9 @@ function updateSixTable()
             "<td>" + escapeHTML(e.bssid) + "</td>" +
             "<td>" + e.ch + "</td>" +
             "<td>" + e.freq + " MHz</td>" +
-            "<td>" + (e.width ? e.width + " MHz" : "-") + "</td>" +
+            "<td>" + (e.width ? e.width + " MHz" : "-") +
+            (sixWidths(e).length ? " <span class='dim'>(" +
+                sixWidths(e).join(" / ") + ")</span>" : "") + "</td>" +
             "<td>" +
             (e.psd === 127 ? "-" : (e.psd / 2) + " dBm/MHz") +
             "</td>" +
@@ -15372,59 +15678,125 @@ function updateSixTable()
 
 
 /*
- * The AP that announced a 6 GHz BSS: from the network table while it
- * is there, else from what the entry kept of it, since the table ages
- * out after a minute (sooner when it is full) and the 6 GHz list
- * after two. Firmware before 1.72.1 kept nothing, the address alone
- * is left then.
+ * The APs that announce a 6 GHz BSS, often one per band of the same
+ * device: from the network table while one is there, else from what
+ * the entry kept of it, since the table ages out after a minute
+ * (sooner when it is full) and the 6 GHz list after two. Firmware
+ * before 3.1.15 sends only the last one (reporter, repssid, repch),
+ * before 1.72.1 only its address. 2.4 GHz first, then by channel.
  */
-function sixReporter(e)
+const SIX_OPCLASS_WIDTH =
+    { 131: 20, 132: 40, 133: 80, 134: 160, 135: 80, 136: 20, 137: 320 };
+
+function sixReporters(e)
 {
-    const live = networks.find(o => o.bssid === e.reporter);
-    const known = apNameFor(e.reporter);
+    const raw = e.reps && e.reps.length
+        ? e.reps.map(r => ({ bssid: r[0], ssid: r[1], ch: r[2],
+                             opclass: r[3] }))
+        : [{ bssid: e.reporter, ssid: e.repssid || "",
+             ch: e.repch || 0, opclass: e.opclass }];
 
-    const name = known !== e.reporter ? known : (e.repssid || "");
-    const ch = live ? live.channel : (e.repch || 0);
+    return raw.map(r =>
+    {
+        const live = networks.find(o => o.bssid === r.bssid);
+        const known = apNameFor(r.bssid);
 
-    return { name, ch, gone: !live };
+        return {
+            bssid: r.bssid,
+            name: known !== r.bssid ? known : r.ssid,
+            ch: live ? live.channel : r.ch,
+            width: SIX_OPCLASS_WIDTH[r.opclass] || 0,
+            gone: !live
+        };
+    }).sort((a, b) => a.ch - b.ch);
 }
 
-// "Hall · 5 GHz ch 36", dim "gone" when it left the table
+function sixAnnouncedBy(e, bssid)
+{
+    return e.reps && e.reps.length
+        ? e.reps.some(r => r[0] === bssid)
+        : e.reporter === bssid;
+}
+
+// The widths the announcing APs give, when they do not agree
+function sixWidths(e)
+{
+    const w = [...new Set(sixReporters(e).map(r => r.width)
+                                         .filter(x => x))];
+
+    return w.length > 1 ? w.sort((a, b) => a - b) : [];
+}
+
+// "Hall · 2.4 GHz ch 11, 5 GHz ch 100": one line per name, so the
+// bands of one device share it; dim "gone" when one left the table
 function sixReporterCell(e)
 {
-    const r = sixReporter(e);
+    const lines = new Map();
 
-    return escapeHTML(r.name || e.reporter) +
-        (r.ch ? " \u00b7 " + bandOfChannel(r.ch) + " ch " + r.ch : "") +
-        (r.gone ? " <span class='dim'>(gone)</span>" : "");
+    sixReporters(e).forEach(r =>
+    {
+        const name = r.name || r.bssid;
+
+        if (!lines.has(name))
+            lines.set(name, []);
+
+        lines.get(name).push(
+            (r.ch ? " " + bandOfChannel(r.ch) + " ch " + r.ch : "") +
+            (r.gone ? " <span class='dim'>(gone)</span>" : ""));
+    });
+
+    // Without a channel (firmware before 1.72.1) "(gone)" follows
+    // the name directly
+    return [...lines].map(([name, parts]) =>
+        escapeHTML(name) +
+        parts.map((x, i) =>
+            x.startsWith(" <span") ? x
+            : (i ? "," : " \u00b7") + x).join(""))
+        .join("<br>");
 }
 
 function sixTooltip(e)
 {
-    const r = sixReporter(e);
+    const reps = sixReporters(e);
+    const widths = sixWidths(e);
 
     let html =
         "<b>" + escapeHTML(e.ssid || "unknown SSID") + "</b><br>" +
         e.bssid + "<br>" +
         "6 GHz channel " + e.ch + " | " + e.freq + " MHz" +
-        (e.width ? " | " + e.width + " MHz wide" : "") + "<br>" +
+        (widths.length ? " | " + widths.join(" or ") + " MHz wide"
+         : e.width ? " | " + e.width + " MHz wide" : "") + "<br>" +
         "Operating class " + e.opclass + "<br>";
 
     if (e.psd !== 127)
         html += "Transmit PSD: " + (e.psd / 2) + " dBm/MHz<br>";
 
-    html +=
-        "Announced by " +
-        (r.name ? escapeHTML(r.name) + " (" + e.reporter + ")"
-                : e.reporter) +
-        (r.ch ? ", " + bandOfChannel(r.ch) + " ch " + r.ch : "") +
-        "<br>" +
-        (r.gone
-            ? "<span class='dim'>That AP is no longer in the network " +
-              "table: pushed out by newer ones when the table is " +
-              "full, while this list still holds its announcement." +
-              "</span><br>"
-            : "");
+    html += "Announced by" + (reps.length > 1 ? ":<br>" : " ") +
+        reps.map(r =>
+            (r.name ? escapeHTML(r.name) + " (" + r.bssid + ")"
+                    : r.bssid) +
+            (r.ch ? ", " + bandOfChannel(r.ch) + " ch " + r.ch : "") +
+            (widths.length && r.width ? ", " + r.width + " MHz" : "") +
+            (r.gone && reps.length > 1
+                ? " <span class='dim'>(gone)</span>" : ""))
+        .join("<br>") + "<br>";
+
+    if (widths.length)
+    {
+        html +=
+            "<span class='dim'>The announcing APs give different " +
+            "widths; the table shows the last one heard.</span><br>";
+    }
+
+    if (reps.some(r => r.gone))
+    {
+        html +=
+            "<span class='dim'>" +
+            (reps.length > 1 ? "An AP marked gone is" : "That AP is") +
+            " no longer in the network table: pushed out by newer " +
+            "ones when the table is full, while this list still " +
+            "holds its announcement.</span><br>";
+    }
 
     html +=
         (e.colocated
@@ -15899,6 +16271,16 @@ function stationMatches(c)
         m.makers.join(" "),
         m.chips.map(x => x + " chip").join(" "),
         (c.voui || []).map(v => v[2]).join(" "),
+        c.apname ? "name " + c.apname : "",
+        c.uuid ? "uuid " + c.uuid : "",
+        c.vfw ? "firmware " + c.vfw : "",
+        c.camkit ? "camera kit " + c.camkit : "",
+        c.p2p || c.wfd !== undefined ? "wi-fi direct p2p " + p2pText(c) : "",
+        deviceTypeText(c) ? "device " + deviceTypeText(c) : "",
+        c.hp ? "printer " + printerText(c) : "",
+        c.wpsname ? "wps device " + c.wpsname : "",
+        c.wpsdev ? "wps " + wpsDeviceText(c) : "",
+        c.acc ? "apple accessory carplay headunit " + appleAccText(c) : "",
         stationNotes(c, false).map(x => x[1]).join(" "),
         awdlOf(c) ? "awdl apple " + awdlClassText(awdlOf(c).cls) : ""
     ].join(" ").toLowerCase();
@@ -17058,6 +17440,8 @@ async function updateStatus()
 
         checkChanges(st);
 
+        updateFromStatus(st);
+
         // The sensor answers again: drop "Not connected" or
         // "Connection lost", whichever view is open
         clearOfflineText();
@@ -17066,13 +17450,11 @@ async function updateStatus()
         // width while the sweep runs
         document.getElementById("version").innerText =
             "v" + st.version +
-            " | " + st.oui + " OUIs" +
             // Web clients mean nothing over USB; same width either way
             (snapshotView ? " |  snapshot"
              : usbLink ? " |   via USB"
                        : " | " + String(st.clients).padStart(2) +
                          (st.clients === 1 ? " client " : " clients")) +
-            (st.static ? " | static IP " + st.ip : "") +
             " | scan: " + st.scan;
 
         const serverMode =
@@ -17162,6 +17544,42 @@ function kB(bytes)
     return (bytes / 1024).toFixed(1) + " kB";
 }
 
+
+/*
+ * How long the load has been at 40 % or more (amber, red from 70 %
+ * on, one time for both), counted by the sensor: dips under 30 s
+ * do not end it. Firmware before it sends no uover.
+ */
+function loadOverText(n)
+{
+    if (n.uover === undefined)
+        return "";
+
+    return " <span style='color:" + loadOverColour(n) + "'>(\u2265 40 % for " +
+           loadOverDuration(n.uover) + ")</span>";
+}
+
+// Amber, red from 70 %, as the hatch
+function loadOverColour(n)
+{
+    return n.util >= 70 ? "#d08080" : "#c8a050";
+}
+
+function loadOverDuration(s)
+{
+    return s < 60 ? s + " s" : uptimeText(s).replace(/ 0 s$/, "");
+}
+
+// The load average, 1, 5 and 15 min, as "load average 45, 38, 30 %"
+function loadAvgText(n)
+{
+    if (!Array.isArray(n.uavg) || n.uavg.length !== 3)
+        return "";
+
+    return "<span title='channel utilisation averaged over 1, 5 and " +
+           "15 minutes, like the Linux load average'>load average " +
+           n.uavg.join(", ") + " %</span>";
+}
 
 function uptimeText(seconds)
 {
@@ -18169,10 +18587,13 @@ function uploadFirmware(given)
  * New firmware from GitHub Pages: firmware/version.json of the public
  * repository names the newest release with size and SHA-256, the
  * browser asks for it (the sensor itself often has no internet and no
- * TLS), once a session when Settings opens and with the button. The
- * image is fetched on a click and written on another, the same way
- * as a chosen file. A browser without internet gets no answer and
- * shows nothing.
+ * TLS): when the page starts (firmware from 3.2.1 names its board in
+ * /api/status) or else when Settings opens, again after six hours,
+ * and with the button. The answer is kept for the browser tab, so a
+ * reload does not ask again. A newer release is pinned in the bell
+ * and turns the update button green. The image is fetched on a click
+ * and written on another, the same way as a chosen file. A browser
+ * without internet gets no answer and shows nothing.
  */
 const UPDATE_URL = "https://oposum01.github.io/wlanscout/firmware/";
 
@@ -18257,6 +18678,10 @@ function showUpdateButtons()
     const fetchBtn = document.getElementById("otaFetch");
     const install = document.getElementById("otaInstall");
 
+    // Green while there is something newer to install
+    [fetchBtn, install, document.getElementById("otaFlasher")]
+        .forEach(b => b.classList.toggle("updateReady", newer));
+
     // Without updates from the page the flasher does it, which fetches
     // the release itself
     fetchBtn.style.display = newer && !updateFile && sensorHasOta
@@ -18277,12 +18702,87 @@ function showUpdateButtons()
         fetchBtn.innerText = "Download v" + updateLatest.version;
         install.innerText = "Install v" + updateLatest.version;
     }
+
+    refreshBellUpdate();
 }
 
-function updateAskedThisSession()
+/*
+ * The last answer of the update check in this browser tab, per board:
+ * {board, at, info}, info null when GitHub was not reachable. Asked
+ * again after UPDATE_RECHECK_MS.
+ */
+const UPDATE_RECHECK_MS = 6 * 3600 * 1000;
+
+function updateAsked()
 {
-    try { return sessionStorage.getItem("wlanscout.updateAsked") === "1"; }
-    catch (e) { return false; }
+    try
+    {
+        const kept = JSON.parse(sessionStorage.getItem("wlanscout.updateAsked"));
+
+        return kept && kept.board === sensorBoard &&
+               Date.now() - kept.at < UPDATE_RECHECK_MS ? kept : null;
+    }
+    catch (e)
+    {
+        return null;
+    }
+}
+
+function keepUpdateAnswer(info)
+{
+    try
+    {
+        sessionStorage.setItem("wlanscout.updateAsked", JSON.stringify(
+            { board: sensorBoard, at: Date.now(), info: info }));
+    }
+    catch (e)
+    {
+    }
+}
+
+// Ask unless this tab already knows the answer, or take that one
+function updateCheckDue()
+{
+    if (snapshotView || !sensorFirmware)
+        return;
+
+    const kept = updateAsked();
+
+    if (!kept)
+    {
+        checkFirmwareUpdate(false);
+        return;
+    }
+
+    if (kept.info && (!updateLatest || updateLatest.version !== kept.info.version))
+    {
+        updateLatest = kept.info;
+        updateFile = null;
+    }
+
+    showUpdateButtons();
+}
+
+/*
+ * From /api/status: the running firmware and, from 3.2.1, its board,
+ * so the check can run before Settings is opened.
+ */
+function updateFromStatus(st)
+{
+    if (snapshotView || !st.version || st.boardid === undefined)
+        return;
+
+    const changed = st.version !== sensorFirmware ||
+                    st.boardid !== sensorBoard || !!st.ota !== sensorHasOta;
+
+    sensorFirmware = st.version;
+    sensorBoard = st.boardid;
+    sensorHasOta = !!st.ota;
+
+    // Every status answer: only on a change, or once the kept answer
+    // is six hours old
+    if (changed || !updateAsked())
+        updateCheckDue();
 }
 
 async function checkFirmwareUpdate(manual)
@@ -18294,7 +18794,8 @@ async function checkFirmwareUpdate(manual)
         return;
     }
 
-    try { sessionStorage.setItem("wlanscout.updateAsked", "1"); } catch (e) { }
+    // Marked before the answer, so the status polls do not ask twice
+    keepUpdateAnswer(updateLatest);
 
     if (manual)
         updateText("asking GitHub \u2026");
@@ -18316,6 +18817,7 @@ async function checkFirmwareUpdate(manual)
             updateFile = null;
 
         updateLatest = info;
+        keepUpdateAnswer(info);
 
         updateText(versionNewer(info.version, sensorFirmware)
             ? "v" + info.version + " available, this sensor runs v" +
@@ -18326,6 +18828,7 @@ async function checkFirmwareUpdate(manual)
     {
         updateLatest = null;
         updateFile = null;
+        keepUpdateAnswer(null);
 
         if (manual)
             updateText("GitHub not reachable from this browser (" +
@@ -18521,11 +19024,8 @@ async function updateSystem()
         sensorBoard = sys.boardid || "";
         sensorHasOta = !!sys.ota;
 
-        // Once a session, when Settings shows
-        if (!updateLatest && !updateAskedThisSession())
-            checkFirmwareUpdate(false);
-        else
-            showUpdateButtons();
+        // Older firmware names no board in /api/status: asked here
+        updateCheckDue();
 
         const modeName =
             sys.counters.mode === 1 ? "BLE"
@@ -18780,11 +19280,17 @@ function fillWatchList(list)
                            : "while its tab is open") + "</td>" +
             "<td>since " + since + ", " + count + " points</td>" +
             "<td style='text-align:right'>" +
+            (snapshotView ? ""
+             : "<button class='small' onclick=\"window.viewWatch('" +
+               bssid + "')\">" + (watchViewOf(bssid) ? "Hide" : "View") +
+               "</button> ") +
             "<button class='small' onclick=\"apiDownload('/api/watch?bssid=" +
             bssid + "&csv=1')\">CSV</button> " +
             "<button class='small' onclick=\"uiAction(window.stopWatch, '" +
             bssid + "')\">stop</button></td></tr>";
     }).join("");
+
+    placeWatchView(list);
 }
 
 // Ends a recording, a kept one as well
@@ -18800,6 +19306,77 @@ async function stopWatch(bssid)
 }
 
 window.stopWatch = stopWatch;
+
+/*
+ * View: a recording's graphs right in Settings, Capture, in a row
+ * under its own, the same as the Graphs tab of its tooltip; a second
+ * View (now Hide) closes them. One at a time, like the tooltip: it is
+ * the page's graphWatch, so it fetches and draws the same way, and
+ * closing it ends this viewer only, a kept recording goes on.
+ */
+let watchViewBox = null;
+
+function watchViewOf(bssid)
+{
+    return graphWatch && graphWatch.box === watchViewBox &&
+           (!bssid || graphWatch.bssid === bssid);
+}
+
+function viewWatch(bssid)
+{
+    const open = watchViewOf(bssid);
+
+    if (watchViewOf())
+        stopGraphWatch();
+
+    if (!open)
+    {
+        // The tooltip's graphs stop, a page has one watch
+        hideTip();
+
+        watchViewBox = document.createElement("div");
+        watchViewBox.className = "watchView";
+        startGraphWatch(bssid, watchViewBox);
+    }
+
+    updateSystem();
+}
+
+window.viewWatch = viewWatch;
+
+// Under its row again whenever the list is drawn anew; gone with it
+function placeWatchView(list)
+{
+    if (!watchViewOf())
+        return;
+
+    const i = list.findIndex(x => x[0] === graphWatch.bssid);
+
+    if (i < 0)
+    {
+        stopGraphWatch();
+        return;
+    }
+
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+
+    td.colSpan = 4;
+    td.appendChild(watchViewBox);
+    tr.appendChild(td);
+
+    document.getElementById("watchTable").rows[i].after(tr);
+
+    // Drawn while detached the canvases had no width
+    drawGraphWatch();
+}
+
+// Leaving Settings, Capture closes it
+function closeWatchView()
+{
+    if (watchViewOf())
+        stopGraphWatch();
+}
 
 
 /*

@@ -98,6 +98,26 @@
 #define W5500_INT  -1      // not connected, the driver polls over SPI
 #endif
 
+/*
+ * A [heap] line on the serial console every 15 s: free heap, its low,
+ * the largest free block, PSRAM, dropped frames, the Ethernet state
+ * and the mode. For watching a sensor over a long time; the same
+ * values are in /api/system and Settings -> Diagnostics.
+ */
+#ifndef HEAP_LOG
+#define HEAP_LOG 0
+#endif
+
+/*
+ * The W5500's registers on the serial console with every missed ARP
+ * answer, lost link, missed DHCP lease and self-reset. The self-resets
+ * came from 20 cm wires and stopped with 10 cm ones, so they are off;
+ * the console command w5500 still shows them.
+ */
+#ifndef W5500_DUMPS
+#define W5500_DUMPS 0
+#endif
+
 // The snapshot button; GPIO 28 is BOOT, held at reset it enters the
 // download mode
 #ifndef BOOT_BUTTON

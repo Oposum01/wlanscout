@@ -86,6 +86,7 @@ PIECES = [
     "#define IN_LIST",
     "bool elementKnown(",
     "bool elementLengthOk(",
+    "bool elementsPlausible(",
     "void collectUnknownElements(",
 ]
 
