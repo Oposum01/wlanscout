@@ -163,7 +163,8 @@ void noteApClock(const uint8_t *bssid, int64_t offsetUs, int64_t prevUs)
  *             ext 35 HE Capabilities, 36 HE Operation (BSS colour),
  *             42 BSS Color Change Announcement, 52 Max Channel
  *             Switch Time, 59 HE 6 GHz, 107 Multi-Link, 108 EHT
- *             Capabilities
+ *             Capabilities, 39 Spatial Reuse Parameter Set,
+ *             109 TID-To-Link Mapping (as advertised in beacons)
  *   passed:   4 CF Parameter Set (point coordination, never used;
  *             an old Linksys sends it), 33 Power Capability, 46 QoS Capability,
  *             47 ERP (the 802.11g draft's number, Broadcom sends
@@ -181,7 +182,7 @@ void noteApClock(const uint8_t *bssid, int64_t offsetUs, int64_t prevUs)
  *             some phones), 168 Relay Transfer Parameter (60 GHz,
  *             one zero octet in a camera chip's probe requests), 200 and 231 as Tenda/Realtek fill them, 240 FILS
  *             Indication (FILS itself shows in the AKM list);
- *             ext 2 FILS Request Parameters, 37 UORA, 38 MU EDCA, 39 Spatial Reuse, 41 NDP
+ *             ext 2 FILS Request Parameters, 37 UORA, 38 MU EDCA, 41 NDP
  *             Feedback Report, 56 Non-Inheritance,
  *             110 Multi-Link Traffic Indication,
  *             137 Non-AP STA Regulatory Connectivity
@@ -199,7 +200,8 @@ static const uint8_t decodedIes[] = {
     133, 191, 192, 193, 194, 195, 196, 199, 201, 216
 };
 
-static const uint8_t decodedExt[] = { 35, 36, 42, 52, 59, 106, 107, 108 };
+static const uint8_t decodedExt[] = { 35, 36, 39, 42, 52, 58, 59, 106, 107,
+                                     108, 109 };
 
 static const uint8_t passedIes[] = {
     4, 10, 33, 46, 47, 51, 52, 62, 72, 74, 118, 128, 150, 168, 200, 231,
@@ -207,7 +209,7 @@ static const uint8_t passedIes[] = {
 };
 
 static const uint8_t passedExt[] = {
-    2, 37, 38, 39, 41, 56, 110, 137
+    2, 37, 38, 41, 56, 110, 137
 };
 
 /*
@@ -819,6 +821,23 @@ void parseApExtras(const uint8_t *ies, int ieLength,
         }
     }
 
+    // Spatial Reuse Parameter Set (ext 39), up to its 19 octets
+    p = findExtendedIE(ies, ieLength, 39, len);
+
+    n.srLen = 0;
+
+    if (p != nullptr && len >= 1)
+    {
+        n.srLen = len > (int)sizeof(n.sr) ? sizeof(n.sr) : len;
+        memcpy(n.sr, p, n.srLen);
+    }
+
+    // HT Operation (61): protection, octet 2 of the information
+    p = findIE(ies, ieLength, 61, len);
+
+    if (p != nullptr && len >= 4)
+        n.htProt = p[2] & 0x17;
+
     // Operating Mode Notification (199): channel width, streams
     p = findIE(ies, ieLength, 199, len);
 
@@ -831,6 +850,10 @@ void parseApExtras(const uint8_t *ies, int ieLength,
 
     if (p != nullptr && len >= 20 && p[0] == 1)
     {
+        n.wmm[0] = p[2];
+        memcpy(&n.wmm[1], &p[4], 16);
+        n.wmmLen = 17;
+
         n.acmMask = 0;
 
         for (int i = 0; i < 4; i++)
@@ -1250,7 +1273,9 @@ bool caps8080Of(const uint8_t *ies, int ieLength, bool band24);
 uint8_t profileBandOf(const uint8_t *ies, int ieLength);
 
 bool parseMultiLink(const uint8_t *ies, int ieLength,
-                    struct MloInfo &m)
+                    struct MloInfo &m,
+                    void (*onProfile)(uint8_t, uint16_t,
+                                      const uint8_t *, int) = nullptr)
 {
     memset(&m, 0, sizeof(m));
 
@@ -1417,6 +1442,9 @@ bool parseMultiLink(const uint8_t *ies, int ieLength,
                 profLen += last;
                 next    += 2 + last;
             }
+
+            if (onProfile != nullptr)
+                onProfile(link, staControl, profile, profLen);
 
             int start = 2 + (profLen > 2 ? profile[2] : 0) + 2;
 
@@ -1926,6 +1954,113 @@ uint8_t broadcastTwtOf(const uint8_t *ies, int ieLength, uint8_t *ids,
 }
 
 /*
+ * TID-To-Link Mapping (ext 109), as an AP MLD advertises it in its
+ * beacons, up to two: the mapping in effect and one to come. Control
+ * octet: bits 0-1 direction, 2 Default Link Mapping, 3 Mapping
+ * Switch Time present, 4 Expected Duration present, 5 Link Mapping
+ * Size (1 one octet, else two); without the default bit the Link
+ * Mapping Presence Indicator follows, a bit per TID. Then the switch
+ * time (TSF bits 10-25), the expected duration (3 octets, TU) and a
+ * link bitmap per TID present. An advertised mapping gives every TID
+ * the same links; a link none of them has is off.
+ *
+ * With the frame's timestamp the switch time becomes how far ahead
+ * it is, in ms; -1 for one in effect, and for an open duration.
+ * TtlmInfo is in the model.
+ */
+uint8_t ttlmOf(const uint8_t *ies, int ieLength, uint64_t tsf,
+               struct TtlmInfo *out, uint8_t max)
+{
+    uint8_t count = 0;
+
+    for (int pos = 0; pos + 2 <= ieLength && count < max; )
+    {
+        uint8_t id = ies[pos];
+        uint8_t l  = ies[pos + 1];
+
+        if (pos + 2 + l > ieLength)
+            break;
+
+        const uint8_t *e = ies + pos + 2;
+
+        pos += 2 + l;
+
+        if (id != 255 || l < 2 || e[0] != 109)
+            continue;
+
+        TtlmInfo &t = out[count];
+
+        memset(&t, 0, sizeof(t));
+
+        t.ctrl       = e[1];
+        t.switchMs   = -1;
+        t.durationMs = -1;
+
+        int     at       = 2;
+        uint8_t presence = 0;
+
+        if (!(t.ctrl & 0x04))
+        {
+            if (at >= l)
+                continue;
+
+            presence = e[at++];
+        }
+
+        if (t.ctrl & 0x08)
+        {
+            if (at + 2 > l)
+                continue;
+
+            uint16_t when = e[at] | (e[at + 1] << 8);
+            uint16_t ahead = (uint16_t)(when - (uint16_t)(tsf >> 10));
+
+            t.switchMs = ahead < 0x8000 ? (int32_t)(ahead * 1024 / 1000) : 0;
+            at += 2;
+        }
+
+        if (t.ctrl & 0x10)
+        {
+            if (at + 3 > l)
+                continue;
+
+            uint32_t tu = e[at] | (e[at + 1] << 8) | ((uint32_t)e[at + 2] << 16);
+
+            t.durationMs = (int32_t)((uint64_t)tu * 1024 / 1000);
+            at += 3;
+        }
+
+        int  size  = (t.ctrl & 0x20) ? 1 : 2;
+        bool first = true;
+        uint16_t seen = 0;
+
+        for (int tid = 0; tid < 8; tid++)
+        {
+            if (!(presence & (1 << tid)))
+                continue;
+
+            if (at + size > l)
+                break;
+
+            uint16_t m = size == 1 ? e[at] : (e[at] | (e[at + 1] << 8));
+
+            at += size;
+
+            if (!first && m != seen)
+                t.split = true;
+
+            seen     = m;
+            first    = false;
+            t.links |= m;
+        }
+
+        count++;
+    }
+
+    return count;
+}
+
+/*
  * The Reconfiguration variant of the Multi-Link element (type 2):
  * an AP MLD announcing that it removes affiliated APs. Control, the
  * common info (its length first), then Per-STA Profiles (subelement
@@ -2082,6 +2217,36 @@ uint16_t wnmCapsOf(const uint8_t *ies, int ieLength)
     return mask;
 }
 
+/*
+ * Non-AP STA Regulatory Connectivity (ext 137) in a per-STA profile
+ * of an association request: a 6 GHz link says there whether the
+ * station is connected to an indoor or a standard power AP, which
+ * decides the power a 6 GHz client may use. The profile's elements
+ * follow the STA Info (its length octet counts itself) and the
+ * Capability Information.
+ */
+static ClientEntry *regConnClient = nullptr;
+
+void regConnFromProfile(uint8_t link, uint16_t staControl,
+                        const uint8_t *prof, int profLen)
+{
+    if (regConnClient == nullptr || profLen < 3)
+        return;
+
+    int start = 2 + prof[2] + 2;
+
+    if (start >= profLen)
+        return;
+
+    int len = 0;
+
+    const uint8_t *rc = findExtendedIE(&prof[start], profLen - start,
+                                       137, len);
+
+    if (rc != nullptr && len >= 1)
+        regConnClient->regConn = 0x80 | (rc[0] & 0x0F);
+}
+
 void parseStationCapabilities(const uint8_t *ies, int ieLength,
                               struct ClientEntry &c, uint8_t source)
 {
@@ -2228,7 +2393,13 @@ void parseStationCapabilities(const uint8_t *ies, int ieLength,
     // channels of the other links.
     MloInfo mlo;
 
-    if (parseMultiLink(ies, ieLength, mlo))
+    regConnClient = &c;
+
+    bool haveMlo = parseMultiLink(ies, ieLength, mlo, regConnFromProfile);
+
+    regConnClient = nullptr;
+
+    if (haveMlo)
     {
         mlo.reqBand = c.channel <= 14 ? 2 : 5;
 
@@ -2241,6 +2412,27 @@ void parseStationCapabilities(const uint8_t *ies, int ieLength,
     // HE 6 GHz band capabilities
     if (findExtendedIE(ies, ieLength, 59, len) != nullptr)
         c.band6 = true;
+
+    // Power Capability: the least and most it can send, in dBm
+    const uint8_t *pwr = findIE(ies, ieLength, 33, len);
+
+    if (pwr != nullptr && len >= 2)
+    {
+        c.pwrSeen = true;
+        c.pwrMin  = (int8_t)pwr[0];
+        c.pwrMax  = (int8_t)pwr[1];
+    }
+
+    // RSNXE bit 5: SAE hash-to-element
+    const uint8_t *rsnx = findIE(ies, ieLength, 244, len);
+
+    if (rsnx != nullptr && len >= 1 && (rsnx[0] & 0x20))
+        c.h2e = true;
+
+    const uint8_t *rc = findExtendedIE(ies, ieLength, 137, len);
+
+    if (rc != nullptr && len >= 1)
+        c.regConn = 0x80 | (rc[0] & 0x0F);
 
     // WMM information element
     if (findVendorIE(ies, ieLength,

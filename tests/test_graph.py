@@ -186,7 +186,7 @@ def test_punctured_subchannels_are_hatched(opened):
             {eht: [160, 50, 0b1100000]}));
         return d.innerText; }""")
 
-    assert "56, 60 left out (5270–5310 MHz)" in text
+    assert "56, 60 left out (5270–5310 MHz), bitmap 0x0060" in text
     assert "Part of the channel left out (preamble puncturing): 56, 60" in text
 
 
@@ -195,9 +195,11 @@ def test_punctured_ranges_joined(opened):
     got = opened.js("""() => [0b1100, 0b10000001, 0b11000010].map(b =>
         puncturedText({eht: [160, 50, b]}))""")
 
-    assert got == ["44, 48 left out (5210–5250 MHz)",
-                   "36, 64 left out (5170–5190, 5310–5330 MHz)",
-                   "40, 60, 64 left out (5190–5210, 5290–5330 MHz)"]
+    assert got == ["44, 48 left out (5210–5250 MHz), bitmap 0x000C",
+                   "36, 64 left out (5170–5190, 5310–5330 MHz), "
+                   "bitmap 0x0081",
+                   "40, 60, 64 left out (5190–5210, 5290–5330 MHz), "
+                   "bitmap 0x00C2"]
 
 
 def test_tooltip_over_the_hatch(opened):
@@ -225,3 +227,35 @@ def test_tooltip_over_the_hatch(opened):
     assert got[1] is True
     assert got[2] is None
     assert got[3].startswith("<div class='tipSec'>PUNCTURED</div>56, 60 left out")
+
+
+def labels_with_crowded_neighbour(app):
+    """A weak 40 MHz BSS on 132 beside a stack of 80 MHz BSSs on 116,
+    whose labels are wider than their trapezoid (.233, 3.2.1)."""
+    return app.js("""() => {
+        const base = networks.find(x => x.channel === 36);
+        const saved = networks;
+        const stack = [-62, -66, -70, -74, -77, -80, -82, -83, -84, -85, -86, -86, -87, -87, -88, -88].map((r, i) =>
+            Object.assign({}, base, {bssid: '02:00:00:00:01:' + (10 + i),
+                ssid: 'Neighbour' + i, channel: 116, center: 122,
+                bandwidth: 80, rssi: r}));
+        const weak = Object.assign({}, base, {bssid: '02:00:00:00:02:01',
+            ssid: 'Stadt Plauen Free WiFi', channel: 132, center: 134,
+            bandwidth: 40, rssi: -89});
+        networks = stack.concat([weak]);
+        liveData = null;
+        setChannels(c => true);
+        try { drawNetworkGraph(); } finally { networks = saved; }
+        return graphLabels.map(l => [l.n.ssid, l.x0, l.x1, l.y0]);
+    }""")
+
+
+def test_label_moves_sideways_past_a_crowded_neighbour(opened):
+    labels = labels_with_crowded_neighbour(opened)
+    weak = [l for l in labels if l[0] == "Stadt Plauen Free WiFi"]
+
+    assert weak, labels
+    # Clear of the neighbours' labels
+    for name, x0, x1, y0 in labels:
+        if name != weak[0][0] and abs(y0 - weak[0][3]) < 11:
+            assert x1 < weak[0][1] or x0 > weak[0][2]

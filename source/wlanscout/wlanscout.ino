@@ -150,6 +150,21 @@ struct CfgSnap
     bool     mde;                // Mobility Domain element sent
     uint16_t mdid;               // its ID
     bool     ftOverDs;           // FT over the DS
+
+    /*
+     * The 6 GHz links of this MLD as the RNR gives them (MLD ID 0):
+     * the BSS Parameters Change Count of each, which its AP raises
+     * on every critical update of that link, and the links marked
+     * disabled. The sensor never hears 6 GHz itself.
+     */
+    uint16_t sixLinks;           // by link ID
+    uint16_t sixDisabled;
+    uint8_t  sixBpcc[16];
+
+    // The advertised TID-to-link mapping in effect (no switch time,
+    // not the default): the links it leaves the TIDs on
+    bool     ttlm;
+    uint16_t ttlmLinks;
 };
 
 /*
@@ -236,7 +251,8 @@ enum
     CFG_HS20, CFG_INTERWORKING, CFG_MLD, CFG_MLO_LINKS, CFG_BASIC_RATES,
     CFG_PREAUTH, CFG_ACM, CFG_INTOLERANT, CFG_MESH_GATE, CFG_MESH_ACCEPT,
     CFG_MESH_AUTH, CFG_MDID, CFG_FT_DS, CFG_PUNCT, CFG_ML_REMOVE,
-    CFG_TWT, CFG_TWT_REQUIRED
+    CFG_TWT, CFG_TWT_REQUIRED, CFG_SIX_PARAMS, CFG_SIX_DISABLED,
+    CFG_TTLM
 };
 
 /*
@@ -682,7 +698,7 @@ void handleNotFound();
 #define ZB_HEADER_BYTES 24
 
 // Firmware version, shown in the header and in /api/live
-#define FW_VERSION "3.2.1"
+#define FW_VERSION "3.3.0"
 
 /*
  * Every build carries these markers, so an image can be told apart

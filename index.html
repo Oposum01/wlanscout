@@ -663,6 +663,20 @@ tbody tr.assocSeen.highlight {
     cursor: not-allowed;
 }
 
+/* A 6 GHz link its AP MLD has switched off for now */
+.sixDisabled {
+    color: #7aaed0;
+    font-size: 0.85em;
+}
+
+/* Greyed out; the span around it keeps the title on hover, which
+   a disabled button does not show in every browser */
+.sixDiscover:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
 .small {
     font-size: 12px;
     color: #888;
@@ -736,6 +750,39 @@ tbody tr.assocSeen.highlight {
     display: block;
 }
 
+/* The folded details of a tooltip, see tipMore(): a bar across it in
+   the colour of a pinned one, the count and the topics on it */
+#tip .tipMore {
+    margin-top: 8px;
+    border-top: 1px solid #3a4a56;
+}
+
+#tip .tipMore > summary {
+    list-style: none;
+    cursor: pointer;
+    color: #4ea3d8;
+    font-size: 11px;
+    padding: 4px 0 2px;
+}
+
+#tip .tipMore > summary::-webkit-details-marker {
+    display: none;
+}
+
+#tip .tipMore > summary::before {
+    content: "\25B8";
+    display: inline-block;
+    width: 1.1em;
+}
+
+#tip .tipMore[open] > summary::before {
+    content: "\25BE";
+}
+
+#tip .tipMore > summary:hover {
+    color: #7cc4f0;
+}
+
 /* A button in the tooltip of a graph, see withScanButton() */
 #tip .tipAction {
     margin-top: 8px;
@@ -748,6 +795,27 @@ tbody tr.assocSeen.highlight {
     color: #ddd;
     font-size: 11px;
     padding: 2px 9px;
+}
+
+/* Where the filter's terms are, see markFilterHits() */
+#tip mark.filterHit {
+    background: #e0b030;
+    color: #000;
+    border-radius: 2px;
+    padding: 0 1px;
+}
+
+/* A hit in the folded details: the dot and the topics that hold it */
+#tip .tipMoreHit.on::after {
+    content: " \25cf";
+    color: #e0b030;
+}
+
+#tip .tipTopic.hit {
+    background: #e0b030;
+    color: #000;
+    border-radius: 2px;
+    padding: 0 2px;
 }
 
 #tip .tipHint {
@@ -1648,14 +1716,19 @@ Flush
 <thead>
 <tr>
 <th style="cursor:default">SSID</th>
-<th style="cursor:default">BSSID</th>
-<th style="cursor:default">Channel</th>
-<th style="cursor:default">Frequency</th>
-<th style="cursor:default">Width</th>
-<th style="cursor:default">PSD</th>
+<th style="cursor:default;width:132px">BSSID</th>
+<th style="cursor:default;width:148px">Vendor</th>
+<th style="cursor:default;width:60px">Band</th>
+<th style="cursor:default;width:78px">Channel</th>
+<th style="cursor:default;width:64px">Width</th>
+<th style="cursor:default;width:54px">NSS</th>
+<th style="cursor:default;width:126px">Security</th>
+<th style="cursor:default;width:96px">Standard</th>
+<th style="cursor:default;width:120px">Capabilities</th>
+<th style="cursor:default;width:76px">Stations</th>
 <th style="cursor:default">Announced by</th>
-<th style="cursor:default">Reports</th>
-<th style="cursor:default">Age</th>
+<th style="cursor:default;width:54px">Age</th>
+<th style="cursor:default;width:50px">&#x26a0;</th>
 </tr>
 </thead>
 
@@ -1673,7 +1746,10 @@ beacons to announce its co-located 6 GHz BSSs, which is how
 clients find them without scanning the band. A name is shown
 when the report says the BSS carries the same SSID as the
 announcing AP, or when its short SSID, a CRC-32 of the name,
-matches a network already known here.
+matches a network already known here. A Wi-Fi 7 AP that answers a
+multi-link probe request, or associates a multi-link client,
+describes its 6 GHz link in full; such a row has every column a BSS
+on 2.4 or 5 GHz has, but RSSI, and the same tooltip.
 </div>
 
 
@@ -3676,7 +3752,8 @@ const FILTER_HELP = [
     ["wave2", "Wi-Fi 5 AP with MU-MIMO (Wave 2), wave1 without"],
     ["collision", "BSS colour also used by another device on the channel"],
     ["broadcom chip", "Wi-Fi chip from the vendor elements"],
-    ["ma-m", "BSSID from a small IEEE block, also ma-s"]
+    ["ma-m", "BSSID from a small IEEE block, also ma-s"],
+    ["mbssid", "in a Multiple BSSID set (nontransmitted: the BSSIDs without beacons of their own)"]
 ];
 
 const STATION_FILTER_HELP = [
@@ -5934,7 +6011,8 @@ function showTip(html, clientX, clientY, pinnable = false)
         html += "<div class='tipHint'>" +
                 (pinnable === true ? "click the row" : pinnable) +
                 " to keep it open" +
-                (html.includes("tipDetails") ? ", then Graphs works" : "") +
+                (html.includes("tipDetails") && !html.includes("data-six")
+                    ? ", then Graphs works" : "") +
                 "</div>";
 
     // What is on screen: on a phone the page can be wider than
@@ -5957,6 +6035,33 @@ function showTip(html, clientX, clientY, pinnable = false)
     tip.innerHTML =
         "<button class='tipClose' aria-label='Close' " +
         "onclick='hideTip()'>\u2715</button>" + html;
+
+    // Details folded under the mouse, else as last left
+    const more = tip.querySelector(".tipMore");
+
+    if (more)
+        more.open = (tipPinned || lastPointerType !== "mouse") && tipMoreOpen;
+
+    // A network's tooltip shows where the filter's terms are in it
+    const netDetails = tip.querySelector(".tipDetails[data-bssid]");
+
+    if (netDetails)
+        markFilterHits(netDetails, filterText, FILTER_KEYS);
+
+    // A station's, from its table or the station graph, those of
+    // the station filter
+    const staDetails = tip.querySelector(".staDetails");
+
+    if (staDetails)
+        markFilterHits(staDetails, stationFilterText, STATION_FILTER_KEYS);
+
+    // An announced 6 GHz BSS's, those of the network filter
+    const sixDetails = tip.querySelector(".sixDetails");
+
+    if (sixDetails)
+        markFilterHits(sixDetails, filterText, FILTER_KEYS);
+
+    markFoldedHits(tip);
 
     // A tap's tooltip stays and takes taps, it can switch to graphs;
     // under the mouse the tabs show already, so Graphs can be found
@@ -5989,6 +6094,121 @@ function showTip(html, clientX, clientY, pinnable = false)
 
     tip.style.left = x + "px";
     tip.style.top = y + "px";
+
+    // A hit further down than the tooltip shows: scrolled to it
+    const hit = tip.querySelector("mark.filterHit");
+
+    if (hit && tip.scrollHeight > tip.clientHeight)
+    {
+        const top = hit.getBoundingClientRect().top -
+                    tip.getBoundingClientRect().top;
+
+        if (top > tip.clientHeight - 24)
+            tip.scrollTop = top - tip.clientHeight / 3;
+    }
+}
+
+/*
+ * The filter's terms in a tooltip, marked where they are in its
+ * text, case as the filter ignores it. key:value terms compare a
+ * field rather than text and are left out; a term that matched
+ * words the tooltip does not show (fastbeacons, 2.4ghz) marks
+ * nothing.
+ */
+const reEscape = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/*
+ * Words the filter adds of its own (see FILTER_HELP) are not in the
+ * tooltip as typed: mlo stands for the MULTI-LINK section, wifi7 for
+ * "Wi-Fi 7", 80mhz for "80 MHz". What each marks instead, beside
+ * itself.
+ */
+const FILTER_MARK_ALIASES = [
+    [/^mlo$/,            () => "multi-link|\\bmld\\b"],
+    [/^wifi(\d)$/,       m => "wi-fi " + m[1]],
+    [/^(\d+)mhz$/,       m => m[1] + " mhz"],
+    [/^(\d+(\.\d)?)ghz$/, m => reEscape(m[1]) + " ghz"],
+    [/^(\d)ss$/,         m => m[1] + " spatial stream"],
+    [/^(ibss|adhoc)$/,   () => "ad[- ]?hoc|ibss"],
+    [/^drone$/,          () => "remote id"],
+    [/^changed$/,        () => "changes?"],
+    [/^fastbeacons$/,    () => "faster than their interval"],
+    [/^probetsf0$/,      () => "timestamp 0"],
+    [/^ranging$/,        () => "\\bftm\\b"],
+    [/^headunit$/,       () => "head ?unit|carplay"],
+    [/^wave([12])$/,     m => "wave " + m[1]],
+    [/^mumimo$/,         () => "mu-mimo"],
+    [/^mbssid$/,         () => "multiple bssid"]
+];
+
+// One filter term as the pattern that marks it in a tooltip
+function filterMarkPattern(t)
+{
+    const extra = FILTER_MARK_ALIASES
+        .map(([re, f]) => { const m = t.match(re); return m ? f(m) : ""; })
+        .filter(x => x);
+
+    return [reEscape(t)].concat(extra).join("|");
+}
+
+function markFilterHits(root, text, keys)
+{
+    const terms = (text || "").toLowerCase().split(/\s+/).filter(t =>
+    {
+        const kv = t.match(/^([a-z]+):(.+)$/);
+
+        return t && !(kv && keys[kv[1]]);
+    });
+
+    if (!terms.length)
+        return;
+
+    // Longest first, so "wpa2" does not cut "wpa2-psk" short
+    const re = new RegExp(terms.sort((a, b) => b.length - a.length)
+        .map(filterMarkPattern).join("|"), "gi");
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+
+    for (let n = walker.nextNode(); n; n = walker.nextNode())
+        if (!n.parentElement.closest("button, script, style, mark"))
+            nodes.push(n);
+
+    nodes.forEach(node =>
+    {
+        const s = node.nodeValue;
+
+        re.lastIndex = 0;
+
+        if (!re.test(s))
+            return;
+
+        const frag = document.createDocumentFragment();
+        let at = 0;
+
+        re.lastIndex = 0;
+
+        for (let m = re.exec(s); m; m = re.exec(s))
+        {
+            if (!m[0].length)
+            {
+                re.lastIndex++;
+                continue;
+            }
+
+            frag.append(s.slice(at, m.index));
+
+            const mark = document.createElement("mark");
+
+            mark.className = "filterHit";
+            mark.textContent = m[0];
+            frag.append(mark);
+            at = m.index + m[0].length;
+        }
+
+        frag.append(s.slice(at));
+        node.replaceWith(frag);
+    });
 }
 
 /*
@@ -6153,6 +6373,7 @@ function hideTip()
         return;
 
     tipPinned = false;
+    tipMoreOpen = false;
     document.getElementById("tip").classList.remove("pinned");
 
     document.getElementById("tip").style.display = "none";
@@ -6180,7 +6401,7 @@ let graphWatch = null;
 
 function addGraphTab(tip, preview = false)
 {
-    const details = tip.querySelector(".tipDetails");
+    const details = tip.querySelector(".tipDetails:not([data-six])");
     const shown = tip.querySelector(".tipTabs");
 
     // Pinned: the preview gives way to the tabs that work
@@ -6920,6 +7141,26 @@ function isBand24(ch)
     return ch <= 14;
 }
 
+/*
+ * A network object of the 6 GHz list (n.six), parsed from a
+ * Multi-Link probe response: its channel numbers are 6 GHz ones,
+ * 5950 + 5 x channel, and 1 to 13 are not 2.4 GHz.
+ */
+function netChannelFreq(n, ch)
+{
+    return n.six ? 5950 + 5 * ch : channelToFreq(ch);
+}
+
+function netIs24(n)
+{
+    return !n.six && isBand24(n.channel);
+}
+
+function netBandText(n)
+{
+    return n.six ? "6 GHz" : isBand24(n.channel) ? "2.4 GHz" : "5 GHz";
+}
+
 
 /*
  * vhtcap: VHT Capabilities beyond streams and width, 1 MU beamformer,
@@ -7023,6 +7264,13 @@ function ehtCapText(x)
  * them. The RSNE Override counts, Wi-Fi 7 clients take it. Only for
  * PSK and SAE networks.
  */
+/* "a", "a and b", "a, b and c" */
+function listText(items)
+{
+    return items.length < 2 ? items.join("")
+         : items.slice(0, -1).join(", ") + " and " + items[items.length - 1];
+}
+
 function wifi7SecurityGaps(n)
 {
     if (n.std !== 7 || !/PSK|SAE/.test((n.akm || "") + (n.ovr ? n.ovr.akm : "")))
@@ -7069,7 +7317,7 @@ function puncturedText(n)
 
     for (const c of ch)
     {
-        const lo = channelToFreq(c) - 10;
+        const lo = netChannelFreq(n, c) - 10;
         const last = runs[runs.length - 1];
 
         if (last && last[1] === lo)
@@ -7078,8 +7326,11 @@ function puncturedText(n)
             runs.push([lo, lo + 20]);
     }
 
+    // and the Disabled Subchannel Bitmap as the EHT Operation has it
     return ch.join(", ") + " left out (" +
-        runs.map(r => r[0] + "\u2013" + r[1]).join(", ") + " MHz)";
+        runs.map(r => r[0] + "\u2013" + r[1]).join(", ") + " MHz), " +
+        "bitmap 0x" + (n.eht[2] & 0xffff).toString(16).toUpperCase()
+                                          .padStart(4, "0");
 }
 
 // 802.11b only: DSSS, the one shape in the graph that is not OFDM's
@@ -7088,8 +7339,29 @@ function isDsssOnly(n)
     return n.std === 1;
 }
 
+/*
+ * Wi-Fi 7 may run wider than HT, VHT and HE Operation say: those keep
+ * the width the older stations use, EHT Operation (n.eht) gives the
+ * one of the EHT stations, 160 MHz for instance where the others get
+ * 80. The wider one is what the BSS occupies; 80+80 has no EHT form.
+ */
+function ehtWider(n)
+{
+    return !!n.eht && n.eht[0] > 0 && n.bandwidth !== 8080 &&
+           n.eht[0] > (n.bandwidth || 20);
+}
+
+// The width as table, graph and filter give it
+function widthText(n)
+{
+    return bandwidthText(ehtWider(n) ? n.eht[0] : n.bandwidth);
+}
+
 function networkWidthMHz(n)
 {
+    if (ehtWider(n))
+        return n.eht[0];
+
     if (n.bandwidth === 8080)
         return 80;
 
@@ -7109,11 +7381,14 @@ function networkCenterFreq(n)
     const bw = networkWidthMHz(n);
 
     if (bw === 20)
-        return channelToFreq(n.channel);
+        return netChannelFreq(n, n.channel);
+
+    if (ehtWider(n))
+        return netChannelFreq(n, n.eht[1]);
 
     const center = n.center ? n.center : n.channel;
 
-    return channelToFreq(center);
+    return netChannelFreq(n, center);
 }
 
 
@@ -8005,6 +8280,7 @@ function matchesFilter(n)
         vendorBlockText(n.bssid, n.vblk),
         n.channel,
         bandwidthText(n.bandwidth).replace(" ", ""),
+        widthText(n).replace(" ", ""),
         n.sec,
         n.pair,
         n.group,
@@ -8012,8 +8288,11 @@ function matchesFilter(n)
         "wifi" + n.std,
         stdShort(n.std),
         stdText(n.std),
-        isBand24(n.channel) ? "2.4ghz" : "5ghz",
+        n.six ? "6ghz" : isBand24(n.channel) ? "2.4ghz" : "5ghz",
         n.mesh ? "mesh 802.11s" : "",
+        // Both sides of a Multiple BSSID set
+        n.mbssid ? "mbssid multiple bssid transmitted" : "",
+        n.ntx ? "mbssid multiple bssid nontransmitted" : "",
         n.vht24 ? "vht24 256qam" : "",
         n.cc,
         n.mfpr ? "pmf" : "",
@@ -8088,6 +8367,37 @@ function matchesFilter(n)
     return terms.every(t => termMatches(t, n, haystack, FILTER_KEYS));
 }
 
+
+/*
+ * The filter on the 6 GHz table: one described in full goes as a
+ * network, any other by what its tooltip says (SSID, BSSID, channel,
+ * width, the announcing APs and their MLD). key:value terms take
+ * its channel; the rest of them only a described one has.
+ */
+function matchesSixFilter(e)
+{
+    if (!filterText)
+        return true;
+
+    if (e.net)
+        return matchesFilter(e.net);
+
+    const terms = filterText.toLowerCase().split(/\s+/).filter(t => t);
+    const d = document.createElement("div");
+
+    d.innerHTML = sixTooltip(e);
+
+    const haystack = [
+        d.textContent, e.ssid, e.bssid, "6ghz", "ch " + e.ch,
+        e.width ? e.width + "mhz" : "",
+        (e.reps || []).some(r => (sixMldOfRep(r) || {}).id > 0)
+            ? "mbssid multiple bssid nontransmitted" : ""
+    ].join(" ").toLowerCase();
+
+    const keys = { ch: (x, v) => String(x.ch) === v };
+
+    return terms.every(t => termMatches(t, e, haystack, keys));
+}
 
 function filteredNetworks()
 {
@@ -8573,6 +8883,7 @@ function filterChange(bssid)
 
     updateNetworkTable();
     drawNetworkGraph();
+    updateSixTable();
 
     document.getElementById("changesPanel").classList.remove("open");
 }
@@ -8600,6 +8911,7 @@ function clearFilter()
 
     updateNetworkTable();
     drawNetworkGraph();
+    updateSixTable();
 }
 
 
@@ -8904,7 +9216,9 @@ function loadBadge(ctx, x0, x1, top, red, colour)
  */
 let graphBand = (() =>
 {
-    try { return localStorage.getItem("wlanscout.graphBand") || ""; }
+    // 6 GHz only while there are such networks, not at the start
+    try { const b = localStorage.getItem("wlanscout.graphBand") || "";
+          return b === "6" ? "" : b; }
     catch (e) { return ""; }
 })();
 
@@ -8925,6 +9239,11 @@ function shownGraphBand()
 {
     const swept = activeChannels();
 
+    // The 6 GHz view leaves the network table as it is: the 6 GHz
+    // list below it is that band's table
+    if (graphBand === "6")
+        return "";
+
     return swept.some(isBand24) && swept.some(c => !isBand24(c))
         ? graphBand : "";
 }
@@ -8939,6 +9258,20 @@ function inShownBand(n)
 
 function bandButtonTip(band)
 {
+    if (band === "6off")
+        return "<b>6 GHz</b><br><span class='dim'>No 6 GHz network " +
+               "announced yet. The button works once an AP on 2.4 or " +
+               "5 GHz announces one in its Reduced Neighbor Report.</span>";
+
+    if (band === "6")
+        return graphBand === "6"
+            ? "<b>Back to 2.4 and 5 GHz</b>"
+            : "<b>Show the 6 GHz networks</b><br><span class='dim'>As " +
+              "announced on 2.4 and 5 GHz (Reduced Neighbor Report, " +
+              "multi-link responses). The sensor does not hear 6 GHz: " +
+              "no RSSI, so all at one height. The sweep stays as it " +
+              "is.</span>";
+
     const name = band === "24" ? "2.4 GHz" : "5 GHz";
 
     return graphBand === band
@@ -8955,6 +9288,38 @@ function bandButtonAt(x, y)
                                          y >= r.y0 && y <= r.y1);
 
     return b ? b.band : null;
+}
+
+/*
+ * The 6 GHz button at the right end of the heading line: lit in the
+ * 6 GHz view, greyed out while no 6 GHz network is known
+ */
+function drawSixButton(ctx, right)
+{
+    const on = sixGhzList.length > 0;
+    const lit = graphBand === "6";
+    const label = "6 GHz";
+
+    ctx.font = "13px Arial";
+
+    const w = ctx.measureText(label).width + 14;
+    const x = right - w - 1;
+
+    ctx.fillStyle = lit ? "#1d3a50" : "#1b1b1b";
+    ctx.strokeStyle = lit ? "#4ea3d8" : on ? "#555" : "#333";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.rect(x + 0.5, 3.5, w, 19);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = lit ? "#fff" : on ? "#aaa" : "#555";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(label, x + 7, 17);
+
+    graphBandButtons.push({ x0: x, x1: x + w + 1, y0: 2, y1: 24,
+                            band: on || lit ? "6" : "6off" });
 }
 
 // Over each band shown its heading as a button, beside a lone band
@@ -9036,6 +9401,18 @@ function drawNetworkGraph()
 
     const graphHeight = bottom - top;
 
+    sixHits = [];
+
+    // The 6 GHz view, while there is anything to show in it
+    if (graphBand === "6" && !sixGhzList.length)
+        graphBand = "";
+
+    if (graphBand === "6")
+    {
+        drawSixGraph(ctx, left, right, top, bottom);
+        return;
+    }
+
     const RSSI_MIN = -100;
     const RSSI_MAX = -20;
 
@@ -9053,7 +9430,7 @@ function drawNetworkGraph()
     const has24 = swept.some(isBand24);
     const has5 = swept.some(c => !isBand24(c));
 
-    if (graphBand && !(has24 && has5))
+    if (graphBand && graphBand !== "6" && !(has24 && has5))
         graphBand = "";
 
     const inBand = ch => !graphBand || (graphBand === "24") === isBand24(ch);
@@ -9097,6 +9474,7 @@ function drawNetworkGraph()
     drawAxis(ctx, bands, top, bottom, true, true);
 
     drawBandButtons(ctx, bands, has24 && has5);
+    drawSixButton(ctx, right);
 
     const placed = [];
 
@@ -9113,35 +9491,53 @@ function drawNetworkGraph()
     }
 
 
+    /*
+     * A free place for a label over its trapezoid, up to 72 px above
+     * or below its edge: first centred, then moved sideways as long as
+     * it still covers the trapezoid's centre and stays in the graph
+     * (the labels of a crowded neighbour are wider than their
+     * trapezoids and reach over). Null if none is free; going further
+     * up put labels far from their networks.
+     */
     function placeLabel(text, xc, yPref)
     {
         const w = ctx.measureText(text).width + 6;
+        const most = w / 2 - 3;
+        const sideways = [0, most / 3, -most / 3, 2 * most / 3,
+                          -2 * most / 3, most, -most];
 
-        for (let dy = 0; dy <= 72; dy += 11)
+        function tryAt(shifts, dyMax)
         {
-            const cands =
-                dy === 0 ? [yPref] : [yPref - dy, yPref + dy];
-
-            for (const y of cands)
+            for (let dy = 0; dy <= dyMax; dy += 11)
             {
-                const x0 = xc - w / 2;
-                const x1 = xc + w / 2;
+                const cands =
+                    dy === 0 ? [yPref] : [yPref - dy, yPref + dy];
 
-                if (labelFits(x0, x1, y - 9, y + 2))
-                {
-                    const rect = {
-                        x0: x0, x1: x1,
-                        y0: y - 9, y1: y + 2
-                    };
+                for (const y of cands)
+                    for (const dx of shifts)
+                    {
+                        const x0 = xc + dx - w / 2;
+                        const x1 = xc + dx + w / 2;
 
-                    placed.push(rect);
+                        if ((dx === 0 || (x0 >= left && x1 <= right)) &&
+                            labelFits(x0, x1, y - 9, y + 2))
+                        {
+                            const rect = {
+                                x0: x0, x1: x1,
+                                y0: y - 9, y1: y + 2
+                            };
 
-                    return rect;
-                }
+                            placed.push(rect);
+
+                            return rect;
+                        }
+                    }
             }
+
+            return null;
         }
 
-        return null;
+        return tryAt([0], 72) || tryAt(sideways, 72);
     }
 
 
@@ -9381,8 +9777,7 @@ function drawNetworkGraph()
             name = name.substring(0, 18) + "\u2026";
 
         const text =
-            name + "  " + n.channel + "/" +
-            bandwidthText(n.bandwidth);
+            name + "  " + n.channel + "/" + widthText(n);
 
         const rect = placeLabel(text, xc, y - 6);
 
@@ -9392,7 +9787,7 @@ function drawNetworkGraph()
         ctx.fillStyle =
             (n.bssid === hoverBSSID) ? "#ffffff" : "#e0e0e0";
 
-        ctx.fillText(text, xc, rect.y1);
+        ctx.fillText(text, (rect.x0 + rect.x1) / 2, rect.y1);
 
         graphLabels.push({
             n: n,
@@ -9413,7 +9808,7 @@ function drawNetworkGraph()
         if (rect2 === null)
             return;
 
-        ctx.fillText(text2, xc2, rect2.y1);
+        ctx.fillText(text2, (rect2.x0 + rect2.x1) / 2, rect2.y1);
 
         graphLabels.push({
             n: n,
@@ -9437,6 +9832,181 @@ function drawNetworkGraph()
             (top + bottom) / 2
         );
     }
+}
+
+
+/*
+ * The 6 GHz view of the BSSID graph: the BSSs the APs on 2.4 and 5 GHz
+ * announce, never heard by the sensor. Without an RSSI every one has
+ * the same height; across the European range (channels 1 to 93,
+ * 5925-6425 MHz), the whole band once one lies beyond. The fixed
+ * 80 and 160 MHz blocks as faint lines. Width and centre from a
+ * multi-link description where there is one, else from the operating
+ * class around the primary channel (320 MHz on the 320-1 raster).
+ */
+let sixHits = [];
+let sixHover = null;
+
+function sixGraphSpan(e)
+{
+    const prof = e.prof || {};
+    const width = prof.width || e.width || 20;
+    const primary = 5950 + 5 * e.ch;
+
+    if (prof.centre)
+        return { width: width, centre: 5950 + 5 * prof.centre };
+
+    const block = Math.floor((primary - 5945) / width);
+
+    return { width: width, centre: 5945 + width * (block + 0.5) };
+}
+
+function drawSixGraph(ctx, left, right, top, bottom)
+{
+    const spans = sixGhzList.filter(matchesSixFilter)
+        .map(e => ({ e: e, s: sixGraphSpan(e) }));
+    const fMin = 5925;
+    const fMax = spans.some(x => x.s.centre + x.s.width / 2 > 6425)
+        ? 7125 : 6425;
+
+    const xOf = f => left + (f - fMin) / (fMax - fMin) * (right - left);
+
+    // Heading, and the 6 GHz button to go back
+    graphBandButtons = [];
+    ctx.font = "13px Arial";
+    ctx.fillStyle = "#aaa";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText("6 GHz, as announced", left, 16);
+    drawSixButton(ctx, right);
+
+    // 80 MHz blocks faint, 160 MHz a little stronger
+    for (let f = 5945; f <= fMax; f += 80)
+    {
+        ctx.strokeStyle = (f - 5945) % 160 === 0 ? "#333" : "#262626";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(xOf(f)) + 0.5, top);
+        ctx.lineTo(Math.round(xOf(f)) + 0.5, bottom);
+        ctx.stroke();
+    }
+
+    // Axis: the 20 MHz channels, labelled as far as there is room
+    ctx.strokeStyle = "#444";
+    ctx.beginPath();
+    ctx.moveTo(left, bottom);
+    ctx.lineTo(right, bottom);
+    ctx.stroke();
+
+    const px20 = xOf(5970) - xOf(5950);
+    const step = px20 >= 22 ? 1 : px20 >= 11 ? 2 : px20 >= 6 ? 4 : 8;
+
+    ctx.font = "11px Arial";
+    ctx.textAlign = "center";
+
+    for (let ch = 1, i = 0; 5950 + 5 * ch + 10 <= fMax; ch += 4, i++)
+    {
+        const x = xOf(5950 + 5 * ch);
+
+        ctx.strokeStyle = "#444";
+        ctx.beginPath();
+        ctx.moveTo(x, bottom);
+        ctx.lineTo(x, bottom + (i % step ? 2 : 4));
+        ctx.stroke();
+
+        if (i % step === 0)
+        {
+            ctx.fillStyle = "#999";
+            ctx.fillText(String(ch), x, bottom + 15);
+        }
+    }
+
+    ctx.fillStyle = "#666";
+    ctx.fillText(fMin + " MHz", xOf(fMin) + 24, bottom + 32);
+    ctx.fillText(fMax + " MHz", xOf(fMax) - 24, bottom + 32);
+
+    ctx.textAlign = "left";
+    ctx.fillText("no RSSI: the sensor does not hear 6 GHz", left + 4,
+                 top + 12);
+
+    // One height for all, widest first so the narrow ones stay on top
+    const y = top + (bottom - top) * 0.35;
+
+    spans.sort((a, b) => b.s.width - a.s.width).forEach(({ e, s }) =>
+    {
+        const xl = xOf(s.centre - s.width / 2);
+        const xr = xOf(s.centre + s.width / 2);
+        const shoulder = Math.min(12, (xr - xl) * 0.15);
+        const lit = sixHover === e.bssid;
+
+        ctx.beginPath();
+        ctx.moveTo(xl, bottom);
+        ctx.lineTo(xl + shoulder, y);
+        ctx.lineTo(xr - shoulder, y);
+        ctx.lineTo(xr, bottom);
+        ctx.closePath();
+
+        ctx.fillStyle = colorForKey(e.bssid, lit ? 0.45 : 0.2);
+        ctx.fill();
+        ctx.strokeStyle = colorForKey(e.bssid, 0.95);
+        ctx.lineWidth = lit ? 2.5 : 1.5;
+        ctx.stroke();
+
+        sixHits.push({ e: e, width: s.width, xl: xl, xr: xr, y: y,
+                       bottom: bottom, x0: 0, x1: 0, y0: 0, y1: 0 });
+    });
+
+    // Labels above, stacked upwards where they would overlap
+    const placed = [];
+
+    ctx.font = "11px Arial";
+    ctx.textAlign = "center";
+
+    sixHits.slice().sort((a, b) => a.xl - b.xl).forEach(h =>
+    {
+        const e = h.e;
+        let name = e.ssid || "unknown SSID";
+
+        if (name.length > 18)
+            name = name.substring(0, 18) + "…";
+
+        const text = name + "  " + e.ch + "/" + h.width + " MHz";
+        const w = ctx.measureText(text).width + 6;
+        const xc = (h.xl + h.xr) / 2;
+
+        let yl = y - 6;
+
+        while (yl - 9 > top + 16 && placed.some(r =>
+                   !(xc + w / 2 < r.x0 || xc - w / 2 > r.x1 ||
+                     yl + 2 < r.y0 || yl - 9 > r.y1)))
+            yl -= 12;
+
+        const rect = { x0: xc - w / 2, x1: xc + w / 2,
+                       y0: yl - 9, y1: yl + 2 };
+
+        placed.push(rect);
+        Object.assign(h, rect);
+
+        ctx.fillStyle = sixHover === e.bssid ? "#fff" : "#e0e0e0";
+        ctx.fillText(text, xc, yl);
+    });
+}
+
+// The 6 GHz BSS under the pointer in the 6 GHz view: its label, else
+// the narrowest trapeze there
+function sixAt(x, y)
+{
+    const label = sixHits.find(h => x >= h.x0 && x <= h.x1 &&
+                                    y >= h.y0 - 3 && y <= h.y1 + 3);
+
+    if (label)
+        return label.e;
+
+    const hits = sixHits.filter(h => x >= h.xl && x <= h.xr &&
+                                     y >= h.y - 6 && y <= h.bottom)
+        .sort((a, b) => (a.xr - a.xl) - (b.xr - b.xl));
+
+    return hits.length ? hits[0].e : null;
 }
 
 
@@ -10160,6 +10730,10 @@ function networkNotes(n)
     if (notAp)
         notes.push([blue, "Not an access point: " + notAp]);
 
+    // The AP names it otherwise than its Multiple BSSID index does
+    if (n.ntx && n.ntxrnr)
+        notes.push([amber, escapeHTML(ntxRnrText(n))]);
+
     // ---- state of the air -------------------------------
 
     if (colourTwins(n).length)
@@ -10182,11 +10756,25 @@ function networkNotes(n)
             "stays off"]);
 
     if (wifi7SecurityGaps(n).length)
+    {
+        const gaps = wifi7SecurityGaps(n);
+        const have = ["SAE-EXT-KEY", "GCMP-256", "beacon protection"]
+                     .filter(t => !gaps.includes(t));
+
         notes.push([amber,
-            "Wi-Fi 7 without " + wifi7SecurityGaps(n).join(", ") +
-            ": Wi-Fi 7 asks for WPA3 with SAE-EXT-KEY, GCMP-256 and " +
-            "beacon protection, and many Wi-Fi 7 clients connect as " +
-            "Wi-Fi 6 on one link without them, no multi-link"]);
+            "Wi-Fi 7 without " + listText(gaps) +
+            (have.length ? " (" + listText(have) + " " +
+                           (have.length > 1 ? "are" : "is") +
+                           " there)" : "") +
+            ": Wi-Fi 7 asks for all three, and many Wi-Fi 7 clients " +
+            "connect as Wi-Fi 6 on one link without them, no multi-link"]);
+    }
+
+    sixRnrMismatches(n).forEach(t =>
+        notes.push([amber, "Not as announced: " + t]));
+
+    if (sixRnrClass137Text(n))
+        notes.push([blue, sixRnrClass137Text(n)]);
 
     if (n.mlrm)
     {
@@ -10227,7 +10815,7 @@ function networkNotes(n)
     if (n.csacnt > 0 || n.csach > 0)
         notes.push([blue, csaText(n)]);
 
-    if (n.channel >= 52 && n.channel <= 144)
+    if (!n.six && n.channel >= 52 && n.channel <= 144)
     {
         notes.push([blue,
             "DFS channel under ETSI rules: the AP has to leave " +
@@ -10271,6 +10859,48 @@ function networkNotes(n)
         notes.push([amber,
             "Wi-Fi Direct group bridged to the infrastructure " +
             "network (cross connection)"]);
+    }
+
+    // HT protection: a legacy client in the BSS, or legacy devices
+    // around it; 20 MHz protection costs little, none nothing
+    if (n.htprot !== undefined && (n.htprot & 3) === 3)
+    {
+        notes.push([blue,
+            "HT protection on: a client without HT (11a/b/g) is " +
+            "associated, frames go behind RTS/CTS or CTS-to-self, " +
+            "which costs airtime"]);
+    }
+    else if (n.htprot !== undefined && (n.htprot & 3) === 1)
+    {
+        notes.push([blue,
+            "HT protection on for non-HT devices on the channel " +
+            "outside this BSS, which costs airtime"]);
+    }
+
+    // Links switched off by an advertised TID-to-link mapping, in
+    // effect or to come
+    (n.ttlm || []).forEach(t =>
+    {
+        const off = ttlmOffLinks(n, t).map(l => mldLinkName(n, l));
+
+        if (!off.length)
+            return;
+
+        notes.push([blue,
+            "Multi-link AP " + (t[3] >= 0
+                ? "switches " + off.join(", ") + " off in " +
+                  spanText(t[3]) + (t[4] >= 0 ? " for " + spanText(t[4]) : "")
+                : "has " + off.join(", ") + " switched off" +
+                  (t[4] >= 0 ? ", " + spanText(t[4]) + " left" : "")) +
+            " (TID-to-link mapping): its clients get no traffic there"]);
+    });
+
+    if (wmmOddText(n))
+    {
+        notes.push([amber,
+            "WMM parameters off the standard: " + wmmOddText(n) +
+            ". They apply to the clients' uplink, and they take " +
+            "airtime from the neighbours on the channel as well"]);
     }
 
     if (acmText(n))
@@ -10384,7 +11014,7 @@ function networkNotes(n)
         }
     }
 
-    if (isBand24(n.channel) && n.bandwidth >= 40)
+    if (netIs24(n) && n.bandwidth >= 40)
     {
         notes.push([amber,
             "40 MHz in 2.4 GHz: the band holds three " +
@@ -10393,7 +11023,7 @@ function networkNotes(n)
             "extra collisions. Not recommended"]);
     }
 
-    if (n.intol && n.bandwidth >= 40 && isBand24(n.channel))
+    if (n.intol && n.bandwidth >= 40 && netIs24(n))
     {
         notes.push([red,
             "40 MHz Intolerant, yet this BSS runs 40 MHz itself: it " +
@@ -10492,13 +11122,6 @@ function networkNotes(n)
             " ago: the AP restarted, or at least its radio"]);
     }
 
-    if (n.mbssid)
-    {
-        notes.push([amber,
-            "Multiple BSSID element: further BSSs share this " +
-            "beacon and do not send one of their own, so they " +
-            "are not counted separately here"]);
-    }
 
     if (n.bi && n.bi !== 100)
     {
@@ -10953,6 +11576,107 @@ function tipSection(title, rows)
     return body ? "<div class='tipSec'>" + title + "</div>" + body : "";
 }
 
+/*
+ * The folded details of a tooltip, groups of [title, rows] under one
+ * bar: "▸ 24 more · Capabilities · Airtime · …". Folded at first,
+ * hovering always; in a pinned or tapped tooltip the bar unfolds
+ * them, and they stay so while it is open, see showTip().
+ * tipMoreOpen is that state, until the tooltip closes.
+ */
+let tipMoreOpen = false;
+
+function tipMore(groups)
+{
+    const kept = groups.map(([title, rows]) => [title, tipRows(rows),
+        rows.filter(r => r && r[1] !== undefined && r[1] !== null &&
+                         r[1] !== "").length]).filter(g => g[1]);
+
+    if (!kept.length)
+        return "";
+
+    const count = kept.reduce((sum, g) => sum + g[2], 0);
+    const topics = kept.map(g => g[0] === "FTM" ? "FTM"
+        : g[0].charAt(0) + g[0].slice(1).toLowerCase());
+
+    return "<details class='tipMore'" + (tipMoreOpen ? " open" : "") +
+           " ontoggle='tipMoreToggled(this.open)'>" +
+           "<summary onclick='event.stopPropagation()'>" +
+           "<b>" + count + " more</b><span class='tipMoreHit'></span> \u00b7 " +
+           topics.map((t, i) => "<span class='tipTopic' data-g='" + i + "'>" +
+                                t + "</span>").join(" \u00b7 ") +
+           "</summary>" +
+           kept.map((g, i) => "<div class='tipGroup' data-g='" + i + "'>" +
+                              "<div class='tipSec'>" + g[0] + "</div>" +
+                              g[1] + "</div>")
+               .join("") +
+           "</details>";
+}
+
+/*
+ * A filter hit inside the folded details would go unseen: a dot
+ * after "N more", and the topics that hold one marked like the hit
+ */
+function markFoldedHits(tip)
+{
+    const more = tip.querySelector(".tipMore");
+
+    if (!more)
+        return;
+
+    let any = false;
+
+    more.querySelectorAll(".tipGroup").forEach(g =>
+    {
+        if (!g.querySelector("mark.filterHit"))
+            return;
+
+        any = true;
+
+        const topic = more.querySelector(".tipTopic[data-g='" +
+                                         g.dataset.g + "']");
+
+        if (topic)
+            topic.classList.add("hit");
+    });
+
+    const dot = more.querySelector(".tipMoreHit");
+
+    if (any && dot)
+    {
+        dot.classList.add("on");
+        dot.title = "The filter matches in the details";
+    }
+}
+
+// Folded or unfolded by hand, in a tooltip that takes clicks; the
+// taller tooltip moved up as far as it then reaches past the screen
+function tipMoreToggled(open)
+{
+    if (tipPinned || lastPointerType !== "mouse")
+        tipMoreOpen = open;
+
+    keepTipOnScreen();
+}
+
+function keepTipOnScreen()
+{
+    const tip = document.getElementById("tip");
+
+    if (!tip || tip.style.display !== "block")
+        return;
+
+    const vv = window.visualViewport;
+    const viewY = vv ? vv.offsetTop : 0;
+    const viewH = vv ? vv.height : window.innerHeight;
+    const top = parseFloat(tip.style.top) || 0;
+    const h = tip.offsetHeight;
+
+    if (top + h > viewY + viewH - 4)
+        tip.style.top = Math.max(viewY + 4, viewY + viewH - h - 4) + "px";
+}
+
+window.tipMoreToggled = tipMoreToggled;
+
 // Red first, then amber, blue, and pink last
 const NOTE_ORDER = { "#d08080": 0, "#c8a050": 1, "#7aaed0": 2, "#e070c0": 3 };
 
@@ -10985,6 +11709,102 @@ function erpText(erp)
         erp & 2 ? "protection on" : "",
         erp & 4 ? "long preamble" : ""
     ].filter(x => x).join(", ");
+}
+
+/*
+ * HT Operation, octet 2 of its information (htprot): bits 0-1 the
+ * HT Protection mode, bit 4 OBSS non-HT STAs present. Protection
+ * means RTS/CTS or CTS-to-self ahead of HT frames, so that devices
+ * without HT see the medium busy: airtime for every frame.
+ */
+const HT_PROT_MODES = [
+    "none",
+    "non-member: non-HT devices on the channel, not in this BSS",
+    "20 MHz: an HT client that can only do 20 MHz in this 20/40 BSS",
+    "non-HT mixed: a client without HT (11a/b/g) associated"];
+
+function htProtText(n)
+{
+    if (n.htprot === undefined)
+        return "";
+
+    return HT_PROT_MODES[n.htprot & 3] +
+        (n.htprot & 0x10 ? "; OBSS non-HT stations present" : "");
+}
+
+/*
+ * WMM Parameter element (wmm): QoS Info, then four records of
+ * ACI/AIFSN, ECWmin/ECWmax and TXOP limit in 32 us. The values the
+ * AP gives its clients, for their uplink; what it uses itself is not
+ * in the beacon. As {ac: 0 BE, 1 BK, 2 VI, 3 VO, aifsn, cwmin,
+ * cwmax, txop in us}, voice first.
+ */
+const WMM_AC_SHORT = ["BE", "BK", "VI", "VO"];
+
+function wmmRecords(n)
+{
+    const w = n.wmm;
+
+    if (!w || w.length < 17)
+        return [];
+
+    const out = [];
+
+    for (let i = 0; i < 4; i++)
+    {
+        const b = w[1 + i * 4], ecw = w[2 + i * 4];
+
+        out.push({ ac: (b >> 5) & 3, aifsn: b & 15,
+                   cwmin: 2 ** (ecw & 15) - 1, cwmax: 2 ** (ecw >> 4) - 1,
+                   txop: (w[3 + i * 4] | (w[4 + i * 4] << 8)) * 32 });
+    }
+
+    return out.sort((a, b) => [3, 2, 0, 1].indexOf(a.ac) -
+                              [3, 2, 0, 1].indexOf(b.ac));
+}
+
+function wmmText(n)
+{
+    const recs = wmmRecords(n);
+
+    if (!recs.length)
+        return "";
+
+    return recs.map(r => WMM_AC_SHORT[r.ac] + " AIFSN " + r.aifsn +
+            ", CW " + r.cwmin + "\u2013" + r.cwmax +
+            (r.txop ? ", TXOP " + (r.txop / 1000).toFixed(3)
+                                  .replace(/\.?0+$/, "") + " ms" : ""))
+        .join(" \u00b7 ") +
+        (n.wmm[0] & 0x80 ? " \u00b7 U-APSD" : "");
+}
+
+/*
+ * What breaks the rules: an AIFSN below 2, which a client may not
+ * use (only the AP may go down to 1), or best effort or background
+ * contending at least as hard as voice. Clients of all BSSs on a
+ * channel share the medium, so such values also take airtime from
+ * the neighbours.
+ */
+function wmmOddText(n)
+{
+    const recs = wmmRecords(n);
+    const vo = recs.find(r => r.ac === 3);
+    const out = [];
+
+    const low = recs.filter(r => r.aifsn < 2).map(r => WMM_AC_SHORT[r.ac]);
+
+    if (low.length)
+        out.push("AIFSN below 2 for " + low.join(", ") +
+                 " (clients may not use less than 2)");
+
+    const hard = recs.filter(r => (r.ac === 0 || r.ac === 1) && vo &&
+                                  r.aifsn <= vo.aifsn && r.cwmin <= vo.cwmin)
+                     .map(r => WMM_AC_SHORT[r.ac]);
+
+    if (hard.length)
+        out.push(hard.join(" and ") + " contend as hard as voice");
+
+    return out.join("; ");
 }
 
 
@@ -11446,7 +12266,8 @@ const DEVICE_TYPES = {
     "1/5": "notebook", "1/6": "desktop", "1/7": "mobile internet device",
     "1/8": "netbook", "1/9": "tablet", "1/10": "ultrabook",
     "3/1": "printer", "3/2": "scanner", "3/3": "fax", "3/4": "copier",
-    "3/5": "printer, scanner, fax and copier",
+    // The all-in-one: a printer first, as an HP's own element says
+    "3/5": "printer",
     "4/1": "digital still camera", "4/2": "video camera", "4/3": "webcam",
     "4/4": "security camera",
     "5/1": "NAS",
@@ -12025,7 +12846,21 @@ function networkTooltip(n)
         "<br>" + n.bssid +
         (n.vendor ? " (" + vendorWithBlock(n.vendor, n.bssid, n.vblk) + ")"
                   : "") +
-        "<br>RSSI " + n.rssi + " dBm \u00b7 last seen " + n.age + " s ago" +
+        (n.six
+            ? "<br><span class='dim'>Not heard: 6 GHz, described in the " +
+              "multi-link " + (n.six.from === 1 ? "association" : "probe") +
+              " response of " +
+              escapeHTML(apNameFor(n.six.via)) +
+              (apNameFor(n.six.via) === n.six.via ? "" : " (" + n.six.via + ")") +
+              ", link " + n.six.link + ", " + n.six.age + " s ago</span>"
+            : "<br>RSSI " + n.rssi + " dBm \u00b7 last seen " + n.age +
+              " s ago") +
+        (n.ntx ? "<br><span class='dim'>Nontransmitted BSSID " +
+                 "(index " + n.ntx[1] + ") of the Multiple BSSID set of " +
+                 escapeHTML(apNameFor(n.ntx[0])) +
+                 (apNameFor(n.ntx[0]) === n.ntx[0] ? "" : " (" + n.ntx[0] + ")") +
+                 ": no beacons of its own, a profile in those of that " +
+                 "BSSID</span>" : "") +
         (n.apname ? "<br>AP name: " + escapeHTML(n.apname) : "") +
         (n.uuid ? "<br>UUID: " + escapeHTML(n.uuid) : "") +
         (n.vfw ? "<br>Firmware: " + escapeHTML(n.vfw) : "");
@@ -12035,44 +12870,37 @@ function networkTooltip(n)
     if (n.rid)
         html += tipSection("REMOTE ID", ridRows(n.rid));
 
+    /*
+     * Two levels: what a quick look needs, in plain words, then the
+     * notes, then the details by topic, folded (tipMoreOpen). What is
+     * odd among the details has a note above, so the fold hides
+     * figures, never a finding.
+     */
+
     // ---- radio ------------------------------------------
 
     html += tipSection("RADIO", [
-        ["Channel", n.channel + " \u00b7 " + bandwidthText(n.bandwidth) +
-            " \u00b7 " + Math.round(f - w / 2) + "\u2013" +
+        ["Channel", n.channel + " · " + widthText(n) +
+            (ehtWider(n) ? " for Wi-Fi 7, " + bandwidthText(n.bandwidth) +
+                           " for older stations" : "") +
+            " · " + Math.round(f - w / 2) + "–" +
             Math.round(f + w / 2) + " MHz" +
             // 80+80: the second segment as well
             (n.bandwidth === 8080 && n.center2
-                ? " + " + (channelToFreq(n.center2) - 40) + "\u2013" +
+                ? " + " + (channelToFreq(n.center2) - 40) + "–" +
                   (channelToFreq(n.center2) + 40) + " MHz" : "") +
             // At 20 MHz the centre is the channel itself
-            (n.center !== n.channel
+            (ehtWider(n)
+                ? " (centre channel " + n.eht[1] + ", " + f + " MHz)"
+                : n.center !== n.channel
                 ? " (centre channel " + n.center + ", " + f + " MHz)"
                 : "")],
         ["Standard", join([
             stdText(n.std),
             modeList(n.modes) ? "announces " + modeList(n.modes) : "",
-            n.nss ? n.nss + " spatial stream" + (n.nss > 1 ? "s" : "") : "",
-            n.std === 5 ? vhtCapText(n, false) : "",
-            heCapText(n), ehtCapText(n),
-            (n.heop || 0) & 2 ? "co-hosted BSS (Multiple BSSID)" : ""])],
-        ["Punctured", puncturedText(n)],
-        ["TWT", twtText(n)],
-        ["Basic rates", basicRateText(n)],
+            n.nss ? n.nss + " spatial stream" + (n.nss > 1 ? "s" : "") : ""])],
         ["Ad-hoc", ibssText(n)],
-        ["Members", ibssMembersText(n)],
-        ["NAN", nanText(n)],
-        ["QoS Mgmt", wfaCapaText(n.wfacapa)],
-        ["BSS colour", bssColorText(n)],
-        ["Multiple BSSID", n.mbssid ? "element present" : ""],
-        ["Vendor IEs", vendorOuiText(n)],
-        ["Camera kit", n.camkit ? escapeHTML(camKitText(n.camkit)) : ""],
-        ["Apple accessory", escapeHTML(appleAccText(n))],
-        ["Operating mode", omnText(n)],
-        ["6 GHz", sixAnnouncedText(n)],
-        ["Multi-band", escapeHTML(multiBandText(n))],
-        ["Wi-Fi Direct", escapeHTML(p2pText(n))],
-        ["Printer", escapeHTML(printerText(n))]
+        ["6 GHz", n.six ? sixDescribedText(n.six) : sixAnnouncedText(n)]
     ]);
 
     // ---- security ---------------------------------------
@@ -12086,10 +12914,10 @@ function networkTooltip(n)
     // WPS goes on the security line: "WPS active, device “FBox”, …"
     const wps = [
         n.wps ? "active" : "",
-        n.wpsname ? "device \u201c" + escapeHTML(n.wpsname) + "\u201d"
+        n.wpsname ? "device “" + escapeHTML(n.wpsname) + "”"
                   : "",
-        wpsDeviceText(n) ? "\u201c" + escapeHTML(wpsDeviceText(n)) +
-                           "\u201d" : ""].filter(x => x).join(", ");
+        wpsDeviceText(n) ? "“" + escapeHTML(wpsDeviceText(n)) +
+                           "”" : ""].filter(x => x).join(", ");
 
     html += tipSection("SECURITY", [
         [null, join([
@@ -12097,14 +12925,7 @@ function networkTooltip(n)
             n.akm ? "AKM " + escapeHTML(n.akm) : "",
             "cipher " + escapeHTML(cipherText(n)),
             "PMF " + pmfText(n),
-            wps ? "WPS " + wps : ""])],
-        ["Also", join([
-            n.preauth ? "pre-authentication" : "",
-            n.hs20 ? "Hotspot 2.0" : "",
-            n.bprot ? "beacon protection" : ""])],
-        ["Override", escapeHTML(overrideText(n))],
-        ["Interworking", escapeHTML(join([iwText(n), advText(n)]))],
-        ["OWE transition", owePartner]
+            wps ? "WPS " + wps : ""])]
     ]);
 
     // ---- mesh -------------------------------------------
@@ -12119,45 +12940,29 @@ function networkTooltip(n)
                               : ", not accepting peers") +
                 (n.meshfwd ? ", forwarding" : "")],
             ["Path", meshPathText(n.meshpath) +
-                " \u00b7 metric " + meshMetricText(n.meshmetric) +
-                " \u00b7 auth " + meshAuthText(n.meshauth)]
+                " · metric " + meshMetricText(n.meshmetric) +
+                " · auth " + meshAuthText(n.meshauth)]
         ]);
     }
 
-    // ---- roaming ----------------------------------------
+    // ---- roaming, multi-link: what is there -------------
 
     html += tipSection("ROAMING", [
-        ["11k", n.k ? (rrmText(n.rrm || 0) || "announced") : ""],
-        ["11v", n.v || n.wnm
-            ? (wnmText(n.wnm || 0) || "announced") : ""],
-        ["11r", ftText(n)],
-        ["MBO", escapeHTML(mboText(n))],
-        ["Pilot", n.mpt === undefined ? ""
-            : n.mpt ? "measurement pilot every " + n.mpt + " TU"
-                    : "measurement pilot: none (interval 0)"]
+        [null, join([
+            n.k ? "802.11k" : "",
+            n.v || n.wnm ? "802.11v" : "",
+            ftText(n) ? "802.11r" : "",
+            mboText(n) ? "MBO" : "",
+            ftmRangingText(n) ? "FTM" : ""])]
     ]);
-
-    // ---- fine timing measurement ------------------------
-
-    html += tipSection("FTM", [
-        ["Ranging", ftmRangingText(n)],
-        ["Granted", n.ftmpar ? ftmParamText(n.ftmpar) : ""],
-        ["Position", n.ftmlci ? lciText(n.ftmlci) + " (LCI, as configured)" : ""],
-        ["Address", n.ftmciv ? civicText(n.ftmciv) + " (Location Civic)" : ""]
-    ]);
-
-    // ---- multi-link -------------------------------------
 
     if (n.mld)
     {
         html += tipSection("MULTI-LINK", [
             ["AP MLD", n.mld +
                 (n.mlolink >= 0 ? ", this is link " + n.mlolink : "") +
-                (mldMaxLinks(n) ? ", up to " + mldMaxLinks(n) +
-                                  " links at once" : "")],
-            ["Links", mldLinksText(n)],
-            ["EML", emlText(n)],
-            ["MLD", mldCapText(n)]
+                linksAtOnceText(n)],
+            ["Links", mldLinksText(n)]
         ]);
     }
 
@@ -12186,10 +12991,7 @@ function networkTooltip(n)
     if (n.tpc !== undefined)
         power.push("TPC " + n.tpc + " dBm");
 
-    html += tipSection("POWER",
-        [[null, join(power)]].concat(
-            tpeLines.map(l => ["Envelope", l]),
-            [["Quiet", quietText(n)]]));
+    html += tipSection("POWER", [[null, join(power)]]);
 
     // ---- load -------------------------------------------
 
@@ -12204,41 +13006,128 @@ function networkTooltip(n)
                 : "no BSS load element",
             loadAvgText(n),
             "beacon " + n.bi + " TU (" + (n.bi * 1.024).toFixed(0) + " ms)" +
-                (n.dtim ? ", DTIM " + dtimText(n) : "")])],
-        ["Beacon gaps", beaconGapText(n)],
-        ["Extended", xloadText(n)],
-        ["Admission", aacText(n)],
-        ["Max idle", maxIdleText(n.maxidle)],
-        ["ERP", erpText(n.erp)]
-    ]);
-
-    // ---- time -------------------------------------------
-
-    html += tipSection("TIME", [
-        ["Up", tsfUpText(n)],
-        ["Clock", apClockText(n)],
-        ["Zone", n.aptz ? escapeHTML(n.aptz) : ""]
+                (n.dtim ? ", DTIM " + dtimText(n) : "")])]
     ]);
 
     // ---- configuration changes ---------------------------
 
     html += configChangeSection(n);
 
-    // ---- capture ----------------------------------------
+    // ---- notes, then the details ------------------------
 
-    html += tipSection("CAPTURE", [
-        [null, join([
+    html += tipNotes(networkNotes(n));
+
+    // [title, rows] of each group, folded under one bar
+    const more = [];
+
+    more.push(["CAPABILITIES", [
+        ["PHY", join([
+            n.std === 5 ? vhtCapText(n, false) : "",
+            heCapText(n), ehtCapText(n),
+            (n.heop || 0) & 2 ? "co-hosted BSS (Multiple BSSID)" : ""])],
+        ["Punctured", puncturedText(n)],
+        ["TWT", twtText(n)],
+        ["Basic rates", basicRateText(n)],
+        ["Operating mode", omnText(n)],
+        ["ERP", erpText(n.erp)],
+        ["HT protection", htProtText(n)]
+    ]]);
+
+    more.push(["AIRTIME", [
+        ["BSS colour", bssColorText(n)],
+        ["Spatial reuse", escapeHTML(srText(n))],
+        ["WMM", wmmText(n)],
+        ["QoS Mgmt", wfaCapaText(n.wfacapa)],
+        ["Admission", aacText(n)],
+        ["Extended", xloadText(n)],
+        ["Beacon gaps", beaconGapText(n)],
+        ["Max idle", maxIdleText(n.maxidle)],
+        ["Quiet", quietText(n)]
+    ]]);
+
+    more.push(["SECURITY", [
+        ["Also", join([
+            n.preauth ? "pre-authentication" : "",
+            n.hs20 ? "Hotspot 2.0" : "",
+            n.bprot ? "beacon protection" : "",
+            n.h2eonly ? "SAE hash-to-element only" : "",
+            n.ocvc ? "operating channel validation (OCV)" : "",
+            n.extkey ? "extended key ID" : ""])],
+        ["Override", escapeHTML(overrideText(n))],
+        ["Interworking", escapeHTML(join([iwText(n), advText(n)]))],
+        ["OWE transition", owePartner]
+    ]]);
+
+    more.push(["ROAMING", [
+        ["11k", n.k ? (rrmText(n.rrm || 0) || "announced") : ""],
+        ["11v", n.v || n.wnm
+            ? (wnmText(n.wnm || 0) || "announced") : ""],
+        ["11r", ftText(n)],
+        ["MBO", escapeHTML(mboText(n))],
+        ["Pilot", n.mpt === undefined ? ""
+            : n.mpt ? "measurement pilot every " + n.mpt + " TU"
+                    : "measurement pilot: none (interval 0)"]
+    ]]);
+
+    more.push(["FTM", [
+        ["Ranging", ftmRangingText(n)],
+        ["Granted", n.ftmpar ? ftmParamText(n.ftmpar) : ""],
+        ["Position", n.ftmlci ? lciText(n.ftmlci) + " (LCI, as configured)" : ""],
+        ["Address", n.ftmciv ? civicText(n.ftmciv) + " (Location Civic)" : ""]
+    ]]);
+
+    if (n.mld)
+    {
+        more.push(["MULTI-LINK", [
+            ["EML", emlText(n)],
+            ["MLD", mldCapText(n, true)],
+            ["TTLM", escapeHTML(ttlmText(n))]
+        ]]);
+    }
+
+    more.push(["POWER", tpeLines.map(l => ["Envelope", l])]);
+
+    more.push(["DEVICE", [
+        ["Vendor IEs", vendorOuiText(n)],
+        ["Multiple BSSID", escapeHTML(mbssidText(n))],
+        ["Members", ibssMembersText(n)],
+        ["NAN", nanText(n)],
+        ["Camera kit", n.camkit ? escapeHTML(camKitText(n.camkit)) : ""],
+        ["Apple accessory", escapeHTML(appleAccText(n))],
+        ["Multi-band", escapeHTML(multiBandText(n))],
+        ["Wi-Fi Direct", escapeHTML(p2pText(n))],
+        ["Printer", escapeHTML(printerText(n))]
+    ]]);
+
+    more.push(["TIME", [
+        ["Up", tsfUpText(n)],
+        ["Clock", apClockText(n)],
+        ["Zone", n.aptz ? escapeHTML(n.aptz) : ""]
+    ]]);
+
+    // A 6 GHz BSS was never heard: it has descriptions, no frames
+    more.push(["CAPTURE", [
+        [null, n.six
+            ? join([n.beacons + " multi-link response" +
+                        (n.beacons === 1 ? "" : "s") + " describing it",
+                    "known for " + n.seen + " s"])
+            : join([
             n.beacons + " beacon" + (n.beacons === 1 ? "" : "s"),
             "known for " + n.seen + " s",
             (n.pcapb ? "latest beacon held" : "no beacon held") +
                 (n.pcapf ? ", " + n.pcapf + " further frame" +
-                           (n.pcapf === 1 ? "" : "s") : "")])]
-    ]);
+                           (n.pcapf === 1 ? "" : "s") : "") +
+                (n.pcapb || n.pcapf ? " " + tipPcapLink(n.bssid) : "")])]
+    ]]);
 
-    // The details, beside which a pinned tooltip offers its graphs
+    html += tipMore(more);
+
+    // The details, beside which a pinned tooltip offers its graphs;
+    // a 6 GHz BSS has none, the sensor never hears it
     return "<div class='tipDetails' data-bssid='" + n.bssid + "'" +
+           (n.six ? " data-six='1'" : "") +
            (n.bvn ? " data-bvn='" + n.bvn + "'" : "") + ">" + html +
-           tipNotes(networkNotes(n)) + "</div>";
+           "</div>";
 }
 
 
@@ -12448,7 +13337,7 @@ function emlText(x)
     return parts.join(", ");
 }
 
-function mldCapText(x)
+function mldCapText(x, ap)
 {
     if (!(x.mlof & 2))
         return "";
@@ -12456,6 +13345,13 @@ function mldCapText(x)
     const cap = x.mldcap;
 
     const parts = [];
+
+    // Bits 7-11: for an AP MLD its type, 1 an NSTR mobile AP MLD,
+    // for a station the frequency separation it needs for STR
+    if (ap && nstrMobileAp(x))
+        parts.push("NSTR mobile AP MLD: cannot send on one link while " +
+                   "receiving on the other, typically a phone's hotspot; " +
+                   "beacons only on its primary link");
 
     const ttlm = (cap >> 5) & 3;
 
@@ -12469,6 +13365,147 @@ function mldCapText(x)
     if (cap & 0x4000) parts.push("aligned TWT");
 
     return parts.join(", ");
+}
+
+/*
+ * The link IDs of an AP MLD as far as known: its APs in the table
+ * and the links the RNR of one of them places in its own MLD.
+ */
+function mldLinkIds(n)
+{
+    const ids = new Set();
+    const aps = networks.filter(o => o.mld === n.mld);
+
+    aps.forEach(o => { if (o.mlolink >= 0) ids.add(o.mlolink); });
+
+    sixGhzList.forEach(e => (e.reps || []).forEach(r =>
+    {
+        const m = sixMldOfRep(r);
+
+        if (m && m.id === 0 && aps.some(o => o.bssid === r[0]))
+            ids.add(m.link);
+    }));
+
+    return [...ids].sort((a, b) => a - b);
+}
+
+// "link 2 (6 GHz)": the band where the table knows it
+function mldLinkName(n, link)
+{
+    const ap = networks.find(o => o.mld === n.mld && o.mlolink === link);
+
+    if (ap)
+        return "link " + link + " (" + bandOfChannel(ap.channel) + ")";
+
+    const six = sixGhzList.some(e => (e.reps || []).some(r =>
+    {
+        const m = sixMldOfRep(r);
+
+        return m && m.id === 0 && m.link === link &&
+               networks.some(o => o.mld === n.mld && o.bssid === r[0]);
+    }));
+
+    return "link " + link + (six ? " (6 GHz)" : "");
+}
+
+// 900 ms, 3.2 s, 9 min 40 s, 2 h 5 min
+function spanText(ms)
+{
+    if (ms < 1000)
+        return ms + " ms";
+
+    const s = ms / 1000;
+
+    if (s < 60)
+        return (Math.round(s * 10) / 10) + " s";
+
+    if (s < 3600)
+        return Math.floor(s / 60) + " min" +
+               (Math.round(s % 60) ? " " + Math.round(s % 60) + " s" : "");
+
+    return Math.floor(s / 3600) + " h" +
+           (Math.floor(s % 3600 / 60) ? " " + Math.floor(s % 3600 / 60) +
+                                        " min" : "");
+}
+
+/*
+ * Advertised TID-to-link mapping (ttlm): [[control, links, split, ms
+ * to the switch or -1, ms of duration (left) or -1], ...]. Control
+ * bits 0-1 direction (0 downlink, 1 uplink, 2 both), bit 2 back to
+ * the default mapping. The links none of the TIDs is on are off.
+ */
+function ttlmOffLinks(n, t)
+{
+    return t[0] & 4 ? [] : mldLinkIds(n).filter(l => !(t[1] & (1 << l)));
+}
+
+function ttlmText(n)
+{
+    return (n.ttlm || []).map(t =>
+    {
+        const off = ttlmOffLinks(n, t);
+        const on = [];
+
+        for (let i = 0; i < 16; i++)
+            if (t[1] & (1 << i))
+                on.push(i);
+
+        const what = t[0] & 4
+            ? "back to the default mapping (all links)"
+            : "TIDs on link" + (on.length === 1 ? " " : "s ") +
+              (on.join(", ") || "none") +
+              (off.length ? " (" + off.map(l => mldLinkName(n, l))
+                                      .join(", ") + " off)" : "") +
+              (t[2] ? ", differing per TID" : "") +
+              (["; downlink only", "; uplink only", "", ""][t[0] & 3]);
+
+        const when = t[3] >= 0 ? ", from in " + spanText(t[3]) +
+                                 (t[4] >= 0 ? " for " + spanText(t[4]) : "")
+                   : t[4] >= 0 ? ", " + spanText(t[4]) + " left"
+                   : "";
+
+        return what + when;
+    }).join(" \u00b7 ");
+}
+
+/*
+ * A Multiple BSSID set: the transmitted BSSID lists the others its
+ * beacons carry (unfolded into rows of their own, see ntx), a
+ * nontransmitted one names its transmitted BSSID and index
+ */
+function mbssidText(n)
+{
+    if (n.ntx)
+        return "nontransmitted, index " + n.ntx[1] + " of " +
+               apNameFor(n.ntx[0]) +
+               (apNameFor(n.ntx[0]) === n.ntx[0] ? "" : " (" + n.ntx[0] + ")");
+
+    if (!n.mbssid)
+        return "";
+
+    const members = networks.filter(o => o.ntx && o.ntx[0] === n.bssid)
+        .sort((a, b) => a.ntx[1] - b.ntx[1])
+        .map(o => (o.ssid || "<hidden>") + " (" + o.bssid + ", index " +
+                  o.ntx[1] + ")");
+
+    return "transmitted BSSID" +
+        (members.length ? "; in its beacons also " + members.join(", ")
+                        : "; the others not heard yet");
+}
+
+// AP MLD Type Indication 1 in the MLD Capabilities, bits 7-11
+function nstrMobileAp(x)
+{
+    return !!(x.mlof & 2) && ((x.mldcap >> 7) & 0x1F) === 1;
+}
+
+// ", up to 2 links at once", or one at a time (EMLSR with one radio)
+function linksAtOnceText(x)
+{
+    const k = mldMaxLinks(x);
+
+    return !k ? "" : k === 1 ? ", one link at a time"
+                             : ", up to " + k + " links at once";
 }
 
 // Up to how many links at once; the field counts one less
@@ -12584,6 +13621,76 @@ function multiBandText(n)
  * one line each; the sensor cannot tune there, so they are only
  * announced, never heard.
  */
+/*
+ * What a Multi-Link probe or association response said of a 6 GHz
+ * link (e.prof), which only its own beacons carry otherwise: width,
+ * load, power, country. "" without one.
+ */
+function sixProfileText(e)
+{
+    const p = e.prof;
+
+    if (!p)
+        return "";
+
+    return [
+        p.width ? p.width + " MHz" + (p.centre ? " (centre " + p.centre + ")"
+                                               : "") : "",
+        p.punct ? puncturedText({eht: [p.width, p.centre, p.punct]}) : "",
+        p.util >= 0 ? "BSS Load " + p.sta + " station" +
+                      (p.sta === 1 ? "" : "s") + ", " + p.util +
+                      " % channel utilisation" : "",
+        (p.tpe || []).length ? "TPE " + p.tpe.map(tpeText).join(", ") : "",
+        p.cc ? "country " + escapeHTML(p.cc) : "",
+        p.bi ? "beacon " + p.bi + " TU" : "",
+        "from the multi-link " +
+            (p.from === 1 ? "association" : "probe") + " response of " +
+            p.via + ", link " + p.link + ", " + p.age + " s ago"
+    ].filter(x => x).join(" \u00b7 ");
+}
+
+/*
+ * The 6 GHz Operation Information of a link described by a
+ * Multi-Link response (e.prof): the regulatory AP type in bits 3-5
+ * of its control octet, duplicate beacons in bit 2, minimum rate.
+ */
+const SIX_AP_TYPES = ["indoor AP (LPI)", "standard power AP",
+                      "very low power AP", "indoor enabled AP",
+                      "indoor standard power AP"];
+
+function sixOperationText(p)
+{
+    if (!p || !p.primary)
+        return "";
+
+    const type = (p.ctrl >> 3) & 7;
+
+    return [SIX_AP_TYPES[type] || "AP type " + type,
+            p.ctrl & 4 ? "beacons duplicated in every 20 MHz" : "",
+            p.minrate ? "minimum rate " + p.minrate + " Mbit/s" : ""]
+        .filter(x => x).join(" \u00b7 ");
+}
+
+/*
+ * The 6 GHz row of a described BSS's tooltip: its operation, then
+ * who announces it in a Reduced Neighbor Report and the transmit PSD
+ * given there, which the 6 GHz list's own tooltip had.
+ */
+function sixDescribedText(p)
+{
+    const e = p.entry;
+
+    return [sixOperationText(p),
+            e ? "announced by " + sixReporters(e).map(r =>
+                    (r.name ? escapeHTML(r.name) + " (" + r.bssid + ")"
+                            : r.bssid) +
+                    (r.ch ? ", " + bandOfChannel(r.ch) + " ch " + r.ch : ""))
+                    .join("; ") : "",
+            e && e.psd !== 127 ? "transmit PSD " + (e.psd / 2) +
+                                 " dBm/MHz (RNR)" : ""]
+        .filter(x => x).join("<br>");
+}
+
 function sixAnnouncedText(n)
 {
     return sixGhzList
@@ -12599,8 +13706,9 @@ function sixAnnouncedText(n)
             : "other SSID" + (e.shortssid
                 ? " (short SSID 0x" + (e.shortssid >>> 0).toString(16)
                       .toUpperCase().padStart(8, "0") + ", unknown)" : ""),
-            "announced only"
-        ].filter(x => x).join(" \u00b7 "))
+            e.prof ? "" : "announced only"
+        ].filter(x => x).join(" \u00b7 ") +
+            (e.prof ? "<br>" + sixProfileText(e) : ""))
         .join("<br>");
 }
 
@@ -12625,8 +13733,12 @@ function mldLinksText(n)
         .filter(e => bssids.some(b => sixAnnouncedBy(e, b)) &&
                      e.ssid === n.ssid)
         .forEach(e =>
-            links.push("6 GHz ch " + e.ch + " " + e.bssid +
-                       " (announced only)"));
+            links.push("6 GHz ch " + e.ch +
+                (e.prof && e.prof.link >= 0 ? " (link " + e.prof.link + ")" : "") +
+                (e.bssid === n.bssid ? " this one"
+                 : " " + e.bssid + (e.net ? " (described by a multi-link " +
+                                            "response)"
+                                          : " (announced only)"))));
 
     return links.join(", ");
 }
@@ -12657,6 +13769,52 @@ function rebuildMldLinks()
     });
 
     mldLinkOwner = map;
+
+    const byMld = {};
+
+    // Every entry that names it, once per address, newest first: a
+    // device that associates again takes new random link addresses
+    all.forEach(c =>
+    {
+        if (!c.mld || c.mld === c.mac)
+            return;
+
+        const list = byMld[c.mld] || (byMld[c.mld] = []);
+
+        if (!list.some(o => o.mac === c.mac))
+            list.push(c);
+    });
+
+    Object.values(byMld).forEach(list =>
+        list.sort((a, b) => (a.seen || 0) - (b.seen || 0)));
+
+    mldAddressOf = byMld;
+}
+
+/*
+ * The station that names an address as its MLD address, by that
+ * address. A multi-link device may probe under its MLD address and
+ * then associate under random link addresses: the MLD address goes
+ * out in the clear in its authentication and association request, so
+ * the two entries are one device.
+ */
+let mldAddressOf = {};
+
+// Locally administered, i.e. random or made up: bit 1 of octet 0
+function macIsLocal(mac)
+{
+    return !!mac && (parseInt(mac.slice(0, 2), 16) & 0x02) !== 0;
+}
+
+/*
+ * Random link addresses beside a globally unique MLD address: the
+ * device hides behind a new address for each link and then names its
+ * real one in every association request.
+ */
+function mldGivesAway(c)
+{
+    return !!c.mld && c.mld !== "00:00:00:00:00:00" &&
+           macIsLocal(c.mac) && !macIsLocal(c.mld);
 }
 
 // Where a station can operate, from its operating classes
@@ -12777,6 +13935,7 @@ function featureText(c)
     if (c.band6) flags.push("6 GHz");
     if (c.mld) flags.push("MLO");
     else if (mldLinkOwner[c.mac]) flags.push("MLO link");
+    else if (mldAddressOf[c.mac]) flags.push("MLD address");
 
     return flags.length ? flags.join(", ") : "none advertised";
 }
@@ -12977,6 +14136,56 @@ function rsnSelText(sel)
 }
 
 
+/*
+ * Non-AP STA Regulatory Connectivity (ext 137), what a 6 GHz client
+ * says of the APs it is connected to: bit 0 and 1 an indoor AP
+ * (valid, yes), bit 2 and 3 a standard power AP. A client may send
+ * at indoor power only while it is in reach of an indoor AP.
+ */
+function regConnText(v)
+{
+    if (v === undefined)
+        return "";
+
+    const part = (valid, yes, what) => v & valid
+        ? (v & yes ? "connected to " : "not connected to ") + what : "";
+
+    return [part(1, 2, "an indoor AP"),
+            part(4, 8, "a standard power AP")].filter(x => x).join(", ") +
+           " (Regulatory Connectivity)";
+}
+
+// Finite cyclic groups of SAE by number, as IANA lists them
+const SAE_GROUPS = { 19: "P-256", 20: "P-384", 21: "P-521",
+                     28: "brainpool P-256", 29: "brainpool P-384",
+                     30: "brainpool P-512" };
+
+/*
+ * From the station's SAE commit (c.sae: group, status) and its RSNXE:
+ * which group, and whether the password element is derived by
+ * hash-to-element (status 126) instead of the old looping, which
+ * leaks timing; 127 is SAE-PK.
+ */
+function saeText(c)
+{
+    const parts = [];
+
+    if (c.sae)
+    {
+        parts.push("group " + c.sae[0] +
+                   (SAE_GROUPS[c.sae[0]] ? " (" + SAE_GROUPS[c.sae[0]] + ")"
+                                         : ""));
+        parts.push(c.sae[1] === 126 ? "hash-to-element"
+                 : c.sae[1] === 127 ? "SAE-PK"
+                 : "hunting and pecking (looping)");
+    }
+    else if (c.h2e)
+        parts.push("hash-to-element (RSNXE)");
+
+    return parts.length
+        ? parts.join(", ") + (c.sae ? " (from its commit)" : "") : "";
+}
+
 function clientTooltip(c, snapshot = false)
 {
     if (c.awdlonly)
@@ -12993,7 +14202,8 @@ function clientTooltip(c, snapshot = false)
     let html = apMakerHeader(c) +
                "<b>" + c.mac + "</b>" +
                (c.vendor ? " " + vendorWithBlock(c.vendor, c.mac, c.vblk)
-                         : "") + "<br>";
+                         : "") +
+               (c.vendormld ? " (by its MLD address)" : "") + "<br>";
 
     html +=
         (c.assoc ? "associated with " : "seen at ") +
@@ -13041,6 +14251,9 @@ function clientTooltip(c, snapshot = false)
         ["Bands", bandsText(c)],
         ["Channels", chans ? chans + " (from assoc request)" : ""],
         ["Also", join([c.wmm ? "WMM" : "", c.band6 ? "6 GHz" : ""])],
+        ["Tx power", c.pwr ? c.pwr[0] + " to " + c.pwr[1] +
+                             " dBm (Power Capability, from assoc request)" : ""],
+        ["6 GHz AP", regConnText(c.regconn)],
         ["QoS Mgmt", wfaCapaText(c.wfacapa)],
         ["Vendor IEs", vendorOuiText(c)],
         ["Camera kit", c.camkit ? escapeHTML(camKitText(c.camkit)) : ""],
@@ -13066,6 +14279,7 @@ function clientTooltip(c, snapshot = false)
             c.akm ? "AKM " + escapeHTML(c.akm) : "",
             c.cipher ? "cipher " + escapeHTML(c.cipher) : "",
             c.pmf ? "PMF" : ""])],
+        ["SAE", saeText(c)],
         ["WPS", wps],
         ["Selected", rsnSelText(c.rsnsel)
             ? rsnSelText(c.rsnsel) + " (RSN selection, from assoc request)"
@@ -13105,8 +14319,16 @@ function clientTooltip(c, snapshot = false)
 
         html += tipSection("MULTI-LINK", [
             ["Non-AP MLD", c.mld +
-                (mldMaxLinks(c) ? ", up to " + mldMaxLinks(c) +
-                                  " links at once" : "")],
+                linksAtOnceText(c)],
+            // The same device associated before or after under other
+            // link addresses, tied together by the MLD address
+            ["Same device", (mldAddressOf[c.mld] || [])
+                .filter(o => o.mac !== c.mac)
+                .map(o => o.mac).join(", ")
+                    ? "also associated as " + (mldAddressOf[c.mld] || [])
+                        .filter(o => o.mac !== c.mac)
+                        .map(o => o.mac).join(", ")
+                    : ""],
             links
                 ? ["Links", links.map(mloLinkText).join("<br>")]
                 : ["Requested", ids.length ? "links " + ids.join(", ") : ""],
@@ -13122,6 +14344,27 @@ function clientTooltip(c, snapshot = false)
         html += tipSection("MULTI-LINK", [
             [null, "Link " + owner.link + " of non-AP MLD " + owner.mld +
                    "; its capabilities are in the entry of " + owner.owner]
+        ]);
+    }
+    else if (mldAddressOf[c.mac])
+    {
+        const links = mldAddressOf[c.mac];
+        const random = links.every(l => macIsLocal(l.mac));
+
+        html += tipSection("MULTI-LINK", [
+            [null, "MLD address of " +
+                   (links.length === 1 ? "" : links.length + " associations, " +
+                                              "newest first: ") +
+                   links.map(l => l.mac +
+                       (l.bssid && l.bssid !== "00:00:00:00:00:00"
+                           ? " with " + escapeHTML(apNameFor(l.bssid)) : ""))
+                       .join(", ") +
+                   ". The same device, which probes under this address " +
+                   "and associates under " +
+                   (links.length === 1
+                       ? (random ? "a random" : "another") + " link address"
+                       : (random ? "new random" : "other") +
+                         " link addresses each time")]
         ]);
     }
 
@@ -13173,6 +14416,7 @@ function clientTooltip(c, snapshot = false)
             ? "(" + c.ssids.length + ", newest first) " +
               c.ssids.map(x => escapeHTML(x)).join(", ")
             : ""],
+        ["Short SSID list", escapeHTML(shortSsidText(c))],
         ["Roamed", roaming],
         ["BSS changes", changes.length
             ? "(newest last)<br>" + changes.join("<br>") : ""],
@@ -13216,12 +14460,14 @@ function clientTooltip(c, snapshot = false)
     html += tipSection("CAPTURE", [
         [null, join([
             c.pcapf ? c.pcapf + " frame" + (c.pcapf === 1 ? "" : "s") +
-                      " in the buffer"
+                      " in the buffer " + tipPcapLink(c.mac)
                     : "nothing in the buffer",
             snapshot ? "" : "known for " + c.seen + " s"])]
     ]);
 
-    return html + tipNotes(stationNotes(c, snapshot));
+    // The wrapper tells showTip() where the station filter's terms go
+    return "<div class='staDetails'>" + html +
+           tipNotes(stationNotes(c, snapshot)) + "</div>";
 }
 
 
@@ -13230,10 +14476,65 @@ function clientTooltip(c, snapshot = false)
  * elements this sensor does not decode, a rejected association,
  * probing without ever joining.
  */
+/*
+ * The Short SSID List of its last probe request that had one
+ * (shortssids: [CRC-32, SSID of the table or ""]): the SSIDs a 6 GHz
+ * scan asks for at once, by their CRC-32. One that no BSS in the
+ * table has stays a number; 0 is the wildcard.
+ */
+function shortSsidText(c)
+{
+    return (c.shortssids || []).map(([crc, name]) =>
+        name ? name
+             : crc === 0 ? "any (wildcard)"
+             : "unknown (0x" + crc.toString(16).toUpperCase()
+                                  .padStart(8, "0") + ")").join(", ");
+}
+
+/*
+ * Back and forth between the same two BSSIDs: at least 4 changes
+ * in the last hour, each to the other one. Band steering that does
+ * not settle, or two APs it cannot decide between.
+ */
+function pingPongText(c)
+{
+    const recent = (c.roamlog || []).filter(r => r.ago <= 3600);
+
+    if (recent.length < 4)
+        return "";
+
+    const two = [...new Set(recent.map(r => r.bssid))];
+
+    if (two.length !== 2 ||
+        recent.some((r, i) => i && r.bssid === recent[i - 1].bssid))
+        return "";
+
+    const where = b =>
+    {
+        const n = (networks || []).find(o => o.bssid === b);
+        const name = apNameFor(b);
+
+        return (name === b ? b : name + " (" + b + ")") +
+               (n ? ", " + bandOfChannel(n.channel) + " ch " + n.channel
+                  : "");
+    };
+
+    return "Back and forth: " + recent.length + " changes in the last " +
+        "hour between " + where(two[0]) + " and " + where(two[1]) +
+        (sameDevice(two[0], two[1]) ? ", both of the same AP" : "") +
+        ". Band steering that does not settle, or a station that " +
+        "cannot decide";
+}
+
 function stationNotes(c, snapshot)
 {
     const notes = (c.unk || []).map((code, i) =>
         ["#e070c0", unknownElementText(c, i)]);
+
+    const pingPong = pingPongText(c);
+
+    if (pingPong)
+        notes.push(["#c8a050", escapeHTML(pingPong)]);
 
     if (c.status > 0)
     {
@@ -13243,6 +14544,26 @@ function stationNotes(c, snapshot)
                     escapeHTML(apNameFor(c.statusbss)) + ": " +
                     assocStatusText(c.status) + " (" + c.status + ")" +
                     (hint ? "; " + hint : "")]);
+    }
+
+    if (mldGivesAway(c))
+    {
+        const probing = (stations || []).some(o => o.mac === c.mld);
+
+        // The maker by the MLD address: the firmware's, or the entry
+        // that probes under it
+        const byMld = (stations || []).find(o => o.mac === c.mld);
+        const maker = c.vendormld ? c.vendor
+                    : byMld && byMld.vendor && !macIsLocal(byMld.mac)
+                    ? byMld.vendor : "";
+
+        notes.push(["#c8a050", "Random link address, but the MLD address " +
+                    c.mld + (maker ? " (" + escapeHTML(maker) + ")" : "") +
+                    " is the device's real one and goes out in the clear " +
+                    "in its authentication and association request: the " +
+                    "randomisation hides nothing" +
+                    (probing ? "; it also probes under it, see that entry"
+                             : "")]);
     }
 
     if (!snapshot && probeRate(c) >= 20 && !c.assoc)
@@ -13460,7 +14781,7 @@ function loadTooltip(r)
             html +=
                 escapeHTML(n.ssid || "<hidden>") + " " +
                 escapeHTML(n.bssid) + ": " + n.util + " % (channel " +
-                n.channel + ", " + bandwidthText(n.bandwidth) +
+                n.channel + ", " + widthText(n) +
                 (xloadPlausible(n) ? "; " + secondaryBusyText(n) : "") +
                 ")<br>" + reporterLoadLine(n);
         });
@@ -13506,6 +14827,28 @@ function setupNetworkGraphEvents()
             return;
         }
 
+        // The 6 GHz view: its BSSs, their own tooltip
+        if (graphBand === "6")
+        {
+            const e = sixAt(ev.clientX - rect.left, ev.clientY - rect.top);
+            const key = e ? e.bssid : null;
+
+            if (key !== sixHover)
+            {
+                sixHover = key;
+                drawNetworkGraph();
+            }
+
+            canvas.style.cursor = e ? "pointer" : "";
+
+            if (e)
+                showTip(sixTooltip(e), ev.clientX, ev.clientY, "click");
+            else
+                hideTip();
+
+            return;
+        }
+
         const n = networkAt(
             ev.clientX - rect.left,
             ev.clientY - rect.top
@@ -13547,9 +14890,22 @@ function setupNetworkGraphEvents()
         // A band button: only that band shown, or both again
         const button = bandButtonAt(ev.clientX - rect.left, ev.clientY - rect.top);
 
+        if (button === "6off")
+            return;
+
         if (button)
         {
             setGraphBand(graphBand === button ? "" : button);
+            return;
+        }
+
+        if (graphBand === "6")
+        {
+            const e = sixAt(ev.clientX - rect.left, ev.clientY - rect.top);
+
+            if (e && lastPointerType === "mouse")
+                pinTip(sixTooltip(e), ev.clientX, ev.clientY);
+
             return;
         }
 
@@ -13566,6 +14922,12 @@ function setupNetworkGraphEvents()
     canvas.addEventListener("mouseleave", () =>
     {
         hideTip();
+
+        if (sixHover !== null)
+        {
+            sixHover = null;
+            drawNetworkGraph();
+        }
 
         if (hoverBSSID !== null)
         {
@@ -15031,6 +16393,71 @@ function noteScoreOf(notes)
  * one over a few beacons; bcc is [new colour, seconds since, how
  * many switches seen].
  */
+/*
+ * Spatial Reuse Parameter Set (sr, ext 39, 11ax): SR Control, bit 0
+ * PSR disallowed, 1 non-SRG OBSS PD disallowed, 2 non-SRG offset
+ * present, 3 SRG information present. A client hearing another BSS
+ * (another colour) below the OBSS PD level, -82 dBm plus the offset,
+ * may take it for noise and send, at lower power; without an offset
+ * up to -62 dBm. The SRG, the BSSs of one operator, has levels of its
+ * own and is named by a colour bitmap and a partial BSSID bitmap.
+ */
+function srText(n)
+{
+    const s = n.sr;
+
+    if (!s || !s.length)
+        return "";
+
+    const c = s[0];
+    let at = 1;
+    const parts = [];
+    const nonSrg = c & 4 ? s[at++] : null;
+
+    parts.push(c & 2 ? "OBSS PD off for other BSSs"
+               : "OBSS PD up to " + (nonSrg !== null ? nonSrg - 82 : -62) +
+                 " dBm for other BSSs");
+
+    if ((c & 8) && at + 18 <= s.length)
+    {
+        const colours = [];
+        let partial = 0;
+
+        for (let i = 0; i < 64; i++)
+        {
+            if (s[at + 2 + (i >> 3)] & (1 << (i & 7)))
+                colours.push(i);
+
+            if (s[at + 10 + (i >> 3)] & (1 << (i & 7)))
+                partial++;
+        }
+
+        parts.push("SRG " + (s[at] - 82) + " to " + (s[at + 1] - 82) +
+                   " dBm" +
+                   (colours.length ? ", colours " +
+                       colours.map(k => k + srgHeardText(n, k)).join(", ")
+                    : "") +
+                   (partial ? ", " + partial + " partial BSSID" +
+                              (partial > 1 ? "s" : "") : ""));
+    }
+
+    parts.push(c & 1 ? "PSR disallowed" : "PSR allowed");
+
+    return parts.join(" \u00b7 ");
+}
+
+// " (Office)": who on the same channel uses an SRG colour
+function srgHeardText(n, colour)
+{
+    const names = [...new Set(networks
+        .filter(o => o.bssid !== n.bssid && o.channel === n.channel &&
+                     o.color && o.color[0] === colour)
+        .map(o => o.ssid || o.bssid))];
+
+    return names.length ? " (" + names.slice(0, 2).join(", ") +
+                          (names.length > 2 ? ", \u2026" : "") + ")" : "";
+}
+
 function bssColorText(n)
 {
     const parts = [];
@@ -15175,13 +16602,16 @@ function apCapsText(n)
 function cellValue(n, key)
 {
     if (key === "band")
-        return isBand24(n.channel) ? "2.4" : "5";
+        return n.six ? "6" : isBand24(n.channel) ? "2.4" : "5";
 
     if (key === "notes")
         return noteScore(n);
 
     if (key === "caps")
         return apCapsText(n);
+
+    if (key === "bandwidth")
+        return networkWidthMHz(n);
 
     return n[key];
 }
@@ -15276,14 +16706,14 @@ function cellText(n, key)
     }
 
     if (key === "band")
-        return isBand24(n.channel) ? "2.4 GHz" : "5 GHz";
+        return netBandText(n);
 
     // An ad-hoc network heard on other channels as well: "11 (+1, 44)"
     if (key === "channel" && ibssOtherChannels(n).length)
         return n.channel + " (+" + ibssOtherChannels(n).join(", ") + ")";
 
     if (key === "bandwidth")
-        return bandwidthText(n.bandwidth);
+        return widthText(n);
 
     if (key === "nss")
         return n.nss ? n.nss + "SS" : "-";
@@ -15303,8 +16733,9 @@ function cellText(n, key)
     if (key === "caps")
         return apCapsText(n);
 
+    // Not heard: this sensor cannot receive 6 GHz
     if (key === "rssi")
-        return n.rssi + " dBm";
+        return n.six ? "-" : n.rssi + " dBm";
 
     if (key === "age")
         return tableAge("net|" + n.bssid, n.age) + " s";
@@ -15577,13 +17008,254 @@ function sixAgeKey(e)
     return "six|" + e.bssid + "|" + e.ch + "|" + (e.ssid || "");
 }
 
+/*
+ * A row of the 6 GHz list in the columns of the BSSID table. A BSS a
+ * Multi-Link probe response described in full (e.net) fills them as
+ * a heard one does, but RSSI; one only announced in a Reduced
+ * Neighbor Report has name, address, channel and width.
+ */
+function sixRowHtml(e)
+{
+    const n = e.net;
+    const td = x => "<td>" + x + "</td>";
+    const cell = key => n ? escapeHTML(String(cellText(n, key))) : "-";
+
+    return td((e.ssid ? escapeHTML(e.ssid)
+                      : "<span class='dim'>unknown</span>") +
+              (e.same ? " <span class='dim'>(same SSID)</span>" : "")) +
+        td(escapeHTML(e.bssid)) +
+        td(n ? cell("vendor") : escapeHTML(e.vendor || "-")) +
+        td("6 GHz") +
+        td(e.ch) +
+        td(n ? cell("bandwidth")
+             : (e.width ? e.width + " MHz" : "-") +
+               (sixWidths(e).length ? " <span class='dim'>(" +
+                   sixWidths(e).join(" / ") + ")</span>" : "")) +
+        td(cell("nss")) +
+        td(cell("sec")) +
+        td(cell("std")) +
+        td(cell("caps")) +
+        td(n ? cell("clients") : "-") +
+        td(sixReporterCell(e)) +
+        td("") +
+        td((n ? noteBadges(n) : "") +
+           (sixDisabled(e)
+               ? " <span class='sixDisabled' title='" +
+                 escapeHTML(sixDisabledText) + "'>disabled</span>"
+               : sixTtlmOff(e)
+               ? " <span class='sixDisabled' title='" +
+                 escapeHTML(sixTtlmText) + "'>off (TTLM)</span>" : "") +
+           sixDiscoveryButton(e));
+}
+
+/*
+ * Discovery: the APs of the same MLD that a Multi-Link probe request
+ * can go to, those in the table with a Multi-Link element that
+ * announce this BSS. 5 GHz first, then 2.4 GHz, each by RSSI.
+ */
+function sixProbeCandidates(e)
+{
+    const rssi = o => o.rssi || -127;
+
+    // Its own MLD (0), or that of one of its nontransmitted BSSIDs
+    // (1 to 254), which the request names; not 255, another one.
+    // That nontransmitted BSSID itself first: asked directly, it
+    // describes its own MLD (hostapd ignores the MLD ID otherwise)
+    const own = sixAnnouncingMlds(e)
+        .filter(o => { const m = sixMldOf(e, o.bssid);
+                       return !m || m.id !== 255; });
+    const ntx = networks.filter(o => o.mld && o.ntx && !o.six &&
+        (e.reps || []).some(r =>
+        {
+            const m = sixMldOfRep(r);
+
+            return m && m.id === o.ntx[1] && m.id > 0 && r[0] === o.ntx[0];
+        }));
+    const order = (a, b) => (netIs24(a) - netIs24(b)) || (rssi(b) - rssi(a));
+
+    // A nontransmitted BSSID the AP's RNR names by another address:
+    // that one first, the AP uses it
+    const direct = [];
+
+    ntx.sort(order).forEach(o =>
+    {
+        if (o.ntxrnr)
+            direct.push(Object.assign({}, o, { to: o.ntxrnr[0] }));
+
+        direct.push(o);
+    });
+
+    return direct.concat(own.sort(order));
+}
+
+/*
+ * A nontransmitted BSSID whose address in the RNR of another link of
+ * its AP MLD is not the one its index gives (ntxrnr: [that address,
+ * the AP whose RNR says so])
+ */
+function ntxRnrText(n)
+{
+    const by = apNameFor(n.ntxrnr[1]);
+
+    return "Address differs: the RNR of " + by +
+        (by === n.ntxrnr[1] ? "" : " (" + n.ntxrnr[1] + ")") +
+        " names this link " + n.ntxrnr[0] + ", but index " + n.ntx[1] +
+        " of the Multiple BSSID set of " + n.ntx[0] + " gives " + n.bssid +
+        ". A client that goes by the index addresses the wrong one; " +
+        "Discovery asks both";
+}
+
+// The key of a Discovery candidate: its BSSID, or with to the
+// address an RNR names it by
+const sixCandKey = o => o.to ? o.bssid + ">" + o.to : o.bssid;
+
+// The APs in the table that announce it and send a Multi-Link element
+function sixAnnouncingMlds(e)
+{
+    return networks.filter(o => o.mld && !o.six &&
+                                sixAnnouncedBy(e, o.bssid));
+}
+
+/*
+ * 6 GHz BSSID -> { at: when the last request went, next: the
+ * candidate the next click takes }. Without an answer each click
+ * takes the next one, after the last the first again.
+ */
+const sixProbes = {};
+
+// The sensor's last multi-link probe request: {bssid, ago, answered}
+let mlProbeLast = null;
+
+/*
+ * On every row, greyed out once a multi-link response has described
+ * the BSS or while no AP MLD that announces it is there to ask; the
+ * label then says why, the title more. A description goes out of
+ * date when the link's BSS Parameters Change Count in the RNR moves
+ * (prof.stale): then it may be asked again, the title says why.
+ * Not passive: the title says so, and lists the candidates.
+ */
+function sixDiscoveryButton(e)
+{
+    const list = sixProbeCandidates(e);
+    const p = sixProbes[e.bssid];
+    const fresh = e.prof && !e.prof.stale;
+    const waiting = p && Date.now() - p.at < 6000;
+    const noAnswer = p && !waiting && !fresh;
+    const ap = list.length ? list[(p ? p.next : 0) % list.length] : null;
+    const mlds = sixAnnouncingMlds(e);
+
+    const why = fresh
+        ? "Already described by a multi-link " +
+          (e.prof.from === 1 ? "association" : "probe") + " response."
+        : !mlds.length
+        ? "Not multi-link: no AP announcing it on 2.4 or 5 GHz sends a " +
+          "Multi-Link element, so there is no AP MLD to ask."
+        : !ap
+        ? "Not a link of an MLD of the announcing APs (MLD ID 255 in " +
+          "their RNR): a multi-link probe to them would not describe it."
+        : "";
+
+    // The last request went to the one before and was answered:
+    // only without this link
+    const prev = p && list.length ? list[(p.next - 1 + list.length) %
+                                         list.length] : null;
+    const without = noAnswer && prev && mlProbeLast &&
+        mlProbeLast.answered &&
+        mlProbeLast.bssid === (prev.to || prev.bssid);
+
+    const label = waiting ? "waiting\u2026"
+        : without && ap ? "answered without it, try " +
+                          bandOfChannel(ap.channel) + " ch " + ap.channel
+        : noAnswer && ap ? "no answer, try " + bandOfChannel(ap.channel) +
+                           " ch " + ap.channel
+        : !fresh && !mlds.length ? "no multi-link"
+        : !fresh && !ap ? "other MLD"
+        : "Discovery";
+
+    const where = o =>
+    {
+        const m = sixMldOf(e, o.bssid);
+
+        return bandOfChannel(o.channel) + " ch " + o.channel + " " +
+               (o.to || o.bssid) +
+               (o.to ? " (nontransmitted BSSID, as its AP's RNR names it)"
+                : o.ntx ? " (nontransmitted BSSID" +
+                          (o.ntxrnr ? ", as its index gives it)" : ")")
+                : m && m.id ? " (MLD ID " + m.id + ")" : "");
+    };
+
+    const title = why ||
+        (e.prof && e.prof.stale
+            ? "Changed since its description: the AP MLD announces a " +
+              "new BSS Parameters Change Count for this link.\n" : "") +
+        (without
+            ? "The last request was answered, but without this link: " +
+              "the AP described only the links of another MLD.\n" : "") +
+        "Warning: not passive. The sensor sends one multi-link probe " +
+        "request from a random address to " + where(ap) +
+        ", and the AP sees a client probing it. Its answer describes " +
+        "this 6 GHz BSS in full and goes into that AP's capture, the " +
+        "request too.\nCandidates, one per click while none answers: " +
+        list.map((o, i) => (i + 1) + ". " + where(o)).join(", ");
+
+    const quoted = escapeHTML(title).replace(/'/g, "&#39;");
+
+    return " <span class='sixDiscoverWrap' title='" + quoted + "'>" +
+        "<button class='small sixDiscover'" +
+        (why || waiting ? " disabled" : "") +
+        " title='" + quoted + "'" +
+        (why ? "" : " onclick=\"event.stopPropagation(); sixDiscover('" +
+                    e.bssid + "', '" + sixCandKey(ap) + "')\"") + ">" +
+        label + "</button></span>";
+}
+
+async function sixDiscover(six, ap)
+{
+    const e = sixGhzList.find(x => x.bssid === six);
+    const list = e ? sixProbeCandidates(e) : [];
+    const i = Math.max(0, list.findIndex(o => sixCandKey(o) === ap));
+    const cand = list[i];
+
+    sixProbes[six] = { at: Date.now(), next: i + 1 };
+    updateSixTable();
+
+    try
+    {
+        // The MLD the link belongs to, as the AP's RNR numbers it; a
+        // nontransmitted BSSID asked directly is its own MLD (0)
+        const bssid = cand ? cand.bssid : ap;
+        const m = e ? sixMldOf(e, bssid) : null;
+
+        const response = await api("/api/mlprobe?bssid=" + bssid +
+                                   (cand && cand.to ? "&to=" + cand.to : "") +
+                                   (m && m.id ? "&mldid=" + m.id : ""),
+                                   { cache: "no-store" });
+
+        if (!response.ok)
+        {
+            sixProbes[six].at = 0;
+            alert("Discovery: " + (await response.text()));
+        }
+    }
+    catch (err)
+    {
+        sixProbes[six].at = 0;
+    }
+
+    // The answer, if any, with the next lists; once more after the
+    // button gave up waiting
+    setTimeout(updateNetworks, 1500);
+    setTimeout(() => { updateNetworks(); updateSixTable(); }, 6500);
+}
+
 function updateSixTable()
 {
     const tbody = document.getElementById("sixTable");
 
     tbody.innerHTML = "";
 
-    const list = sixGhzList.slice();
+    const all = sixGhzList.slice();
+    const list = all.filter(matchesSixFilter);
 
     list.sort((a, b) => a.ch - b.ch);
 
@@ -15591,36 +17263,29 @@ function updateSixTable()
     {
         const tr = document.createElement("tr");
 
-        tr.innerHTML =
-            "<td>" +
-            (e.ssid
-                ? escapeHTML(e.ssid)
-                : "<span class='dim'>unknown</span>") +
-            (e.same ? " <span class='dim'>(same SSID)</span>" : "") +
-            "</td>" +
-            "<td>" + escapeHTML(e.bssid) + "</td>" +
-            "<td>" + e.ch + "</td>" +
-            "<td>" + e.freq + " MHz</td>" +
-            "<td>" + (e.width ? e.width + " MHz" : "-") +
-            (sixWidths(e).length ? " <span class='dim'>(" +
-                sixWidths(e).join(" / ") + ")</span>" : "") + "</td>" +
-            "<td>" +
-            (e.psd === 127 ? "-" : (e.psd / 2) + " dBm/MHz") +
-            "</td>" +
-            "<td>" + sixReporterCell(e) + "</td>" +
-            "<td>" + e.reports + "</td>" +
-            "<td></td>";
+        tr.innerHTML = sixRowHtml(e);
 
-        tickCell(tr.cells[tr.cells.length - 1],
+        tickCell(tr.cells[tr.cells.length - 2],
                  () => tableAge(sixAgeKey(e), e.age) + " s");
+
+        // Over the Discovery button its own title shows, not the
+        // BSS tooltip on top of it
+        const overButton = ev => ev.target.closest &&
+                                 ev.target.closest(".sixDiscoverWrap");
 
         tr.addEventListener("mouseenter", ev =>
         {
+            if (overButton(ev))
+                return hideTip();
+
             showTip(sixTooltip(e), ev.clientX, ev.clientY, true);
         });
 
         tr.addEventListener("mousemove", ev =>
         {
+            if (overButton(ev))
+                return hideTip();
+
             showTip(sixTooltip(e), ev.clientX, ev.clientY, true);
         });
 
@@ -15632,8 +17297,15 @@ function updateSixTable()
     });
 
     document.getElementById("sixInfo").innerText =
-        list.length
-            ? list.length + " BSS announced out of band"
+        list.length < all.length
+            ? list.length + " of " + all.length + " BSS announced out of " +
+              "band match the filter"
+        : list.length
+            ? list.length + " BSS announced out of band" +
+              (list.some(e => e.net)
+                  ? ", " + list.filter(e => e.net).length +
+                    " described in full by a multi-link response"
+                  : "")
             : "none announced by any AP in range";
 }
 
@@ -15653,9 +17325,9 @@ function sixReporters(e)
 {
     const raw = e.reps && e.reps.length
         ? e.reps.map(r => ({ bssid: r[0], ssid: r[1], ch: r[2],
-                             opclass: r[3] }))
+                             opclass: r[3], mld: sixMldOfRep(r) }))
         : [{ bssid: e.reporter, ssid: e.repssid || "",
-             ch: e.repch || 0, opclass: e.opclass }];
+             ch: e.repch || 0, opclass: e.opclass, mld: null }];
 
     return raw.map(r =>
     {
@@ -15667,10 +17339,72 @@ function sixReporters(e)
             name: known !== r.bssid ? known : r.ssid,
             ch: live ? live.channel : r.ch,
             width: SIX_OPCLASS_WIDTH[r.opclass] || 0,
+            mld: r.mld,
             gone: !live
         };
     }).sort((a, b) => a.ch - b.ch);
 }
+
+/*
+ * The MLD Parameters of one announcement, from 3.2.18 on: [.., age,
+ * MLD ID, link ID, BSS Parameters Change Count, disabled], or -1 in
+ * place of the MLD ID when the RNR gives none. MLD ID 0 is the
+ * announcing AP's own MLD, 1 to 254 the MLD of a nontransmitted
+ * BSSID of its Multiple BSSID set, 255 another one.
+ */
+function sixMldOfRep(r)
+{
+    return r.length > 8 && r[5] >= 0
+        ? { id: r[5], link: r[6], bpcc: r[7], disabled: !!r[8] } : null;
+}
+
+function sixMldOf(e, bssid)
+{
+    const r = (e.reps || []).find(x => x[0] === bssid);
+
+    return r ? sixMldOfRep(r) : null;
+}
+
+// ", link 2 of its MLD", ", MLD of its nontransmitted BSSID 1" ...
+function sixMldText(m)
+{
+    if (!m)
+        return "";
+
+    return (m.id === 0 ? ", link " + m.link + " of its MLD"
+            : m.id === 255 ? ", link " + m.link + " of another AP MLD"
+            : ", link " + m.link + " of the MLD of its nontransmitted " +
+              "BSSID " + m.id) +
+        (m.disabled ? ", disabled" : "");
+}
+
+// An AP of its own MLD says this link is disabled at the moment
+function sixDisabled(e)
+{
+    return (e.reps || []).some(r =>
+    {
+        const m = sixMldOfRep(r);
+
+        return m && m.id === 0 && m.disabled;
+    });
+}
+
+// An AP of its own MLD has no TID on this link: off by TTLM for now
+function sixTtlmOff(e)
+{
+    return (e.reps || []).some(r =>
+    {
+        const m = sixMldOfRep(r);
+        const ap = m && m.id === 0 && networks.find(o => o.bssid === r[0]);
+
+        return !!ap && (ap.ttlm || []).some(t =>
+            t[3] < 0 && !(t[0] & 4) && !(t[1] & (1 << m.link)));
+    });
+}
+
+const sixTtlmText =
+    "Link off: its AP MLD maps no traffic to it for now " +
+    "(TID-to-link mapping)";
 
 function sixAnnouncedBy(e, bssid)
 {
@@ -15716,8 +17450,159 @@ function sixReporterCell(e)
         .join("<br>");
 }
 
+/*
+ * The CRC-32 of an SSID's bytes, as the RNR's short SSID (802.11
+ * 9.4.2.170.3): what a station compares before it probes
+ */
+function shortSsidOf(ssid)
+{
+    let crc = 0xFFFFFFFF;
+
+    for (const b of new TextEncoder().encode(ssid))
+    {
+        crc ^= b;
+
+        for (let k = 0; k < 8; k++)
+            crc = crc & 1 ? (crc >>> 1) ^ 0xEDB88320 : crc >>> 1;
+    }
+
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+/*
+ * A 6 GHz BSS described by a multi-link response, against what the
+ * RNRs of the announcing APs say of it: channel, width by operating
+ * class, short SSID, the same-SSID flag. Stations that go by the RNR
+ * (all that scan 6 GHz without probing everywhere) act on it, so a
+ * mismatch sends them to the wrong channel, width or SSID. One text
+ * per mismatch, for amber notes.
+ */
+// "Office (2.4 GHz ch 1) and Office (5 GHz ch 36)"
+function sixReporterList(list)
+{
+    return listText(list.map(r =>
+        (r.name || r.bssid) + (r.ch ? " (" + bandOfChannel(r.ch) +
+                                      " ch " + r.ch + ")" : "")));
+}
+
+function sixRnrClasses(e)
+{
+    return e.reps && e.reps.length ? e.reps.map(r => r[3]) : [e.opclass];
+}
+
+// 802.11be-2024, 11.49, NOTE 2: for a 320 MHz BSS the RNR should give
+// one of the classes 131-134, which every 6 GHz station knows
+function sixRnrClass137Text(n)
+{
+    const e = n.six && n.six.entry;
+
+    if (!e || !n.eht || n.eht[0] !== 320 ||
+        !sixRnrClasses(e).includes(137))
+        return "";
+
+    const by = sixReporters(e).filter(r => r.width === 320);
+
+    return "RNR" + (by.length ? " of " + sixReporterList(by) : "") +
+           " gives operating class 137 (320 MHz): allowed, but " +
+           "802.11be recommends one of 131–134, because stations " +
+           "of earlier revisions may not know 137 and pass the BSS by";
+}
+
+function sixRnrMismatches(n)
+{
+    const e = n.six && n.six.entry;
+
+    if (!e)
+        return [];
+
+    const out = [];
+    const reps = sixReporters(e);
+    const who = sixReporterList;
+
+    // Channel: the primary in the profile's HE 6 GHz Operation
+    if (n.six.primary && e.ch && n.six.primary !== e.ch)
+        out.push("RNR puts it on channel " + e.ch + ", its multi-link " +
+                 "profile on primary channel " + n.six.primary +
+                 ": stations that go by the RNR look on the wrong channel");
+
+    // Width: 802.11be-2024, 11.49: the operating class's channel
+    // spacing must not exceed the BSS bandwidth (the EHT one where
+    // there is EHT); a narrower class is fine, and NOTE 2 even
+    // recommends 131-134 over 137 for a 320 MHz BSS. 135 is 80+80,
+    // 160 MHz.
+    const he   = n.bandwidth || 0;
+    const eht  = n.eht ? n.eht[0] : 0;
+    const full = eht || he;
+    const wrong = new Map();
+
+    sixRnrClasses(e).forEach(oc =>
+    {
+        const w = SIX_OPCLASS_WIDTH[oc] || 0;
+
+        if (w && full && w > full)
+            wrong.set(oc, w);
+    });
+
+    wrong.forEach((w, oc) =>
+    {
+        const by = reps.filter(r => r.width === w);
+
+        out.push("RNR" + (by.length ? " of " + who(by) : "") +
+                 " gives operating class " + oc + ", " + w + " MHz, " +
+                 "but its multi-link profile says " + full + " MHz" +
+                 (eht ? " (EHT)" : "") +
+                 ": the class may not be wider than the BSS, stations " +
+                 "that go by the RNR expect a width it does not use");
+    });
+
+    // Short SSID: the CRC-32 of the SSID it actually has
+    const ssid = n.ssid && n.ssid !== "<hidden>" ? n.ssid : "";
+    const shortSsid = (e.shortssid || 0) >>> 0;
+
+    if (ssid && shortSsid && shortSsidOf(ssid) !== shortSsid)
+        out.push("RNR gives short SSID 0x" +
+                 shortSsid.toString(16).padStart(8, "0") +
+                 ", but “" + ssid + "” has 0x" +
+                 shortSsidOf(ssid).toString(16).padStart(8, "0") +
+                 ": stations that filter by short SSID pass it by");
+
+    // Same SSID flag against the announcing APs' SSIDs
+    const repSsids = (e.reps && e.reps.length
+                      ? e.reps.map(r => r[1]) : [e.repssid])
+                     .filter(x => x && x !== "<hidden>");
+
+    if (ssid && repSsids.length)
+    {
+        const anySame = repSsids.includes(ssid);
+        const allSame = repSsids.every(x => x === ssid);
+
+        if (e.same && !anySame)
+            out.push("RNR marks it as the same SSID as the announcing " +
+                     "AP (" + listText(repSsids.map(x =>
+                         "“" + x + "”")) + "), but it is " +
+                     "“" + ssid + "”");
+        else if (!e.same && allSame)
+            out.push("RNR does not mark it as the same SSID, although " +
+                     "it is “" + ssid + "” like the announcing " +
+                     "AP: stations looking for “" + ssid + "” " +
+                     "may skip it");
+    }
+
+    return out;
+}
+
+const sixDisabledText =
+    "Link disabled: its AP MLD announces it but has it switched off " +
+    "for now (Disabled Link Indication in the RNR)";
+
 function sixTooltip(e)
 {
+    // Described in full by a Multi-Link probe response: as a network
+    if (e.net)
+        return networkTooltip(e.net) +
+            (sixDisabled(e) ? "<div>" + sixDisabledText + "</div>" : "") +
+            (sixTtlmOff(e) ? "<div>" + sixTtlmText + "</div>" : "");
+
     const reps = sixReporters(e);
     const widths = sixWidths(e);
 
@@ -15738,6 +17623,7 @@ function sixTooltip(e)
                     : r.bssid) +
             (r.ch ? ", " + bandOfChannel(r.ch) + " ch " + r.ch : "") +
             (widths.length && r.width ? ", " + r.width + " MHz" : "") +
+            sixMldText(r.mld) +
             (r.gone && reps.length > 1
                 ? " <span class='dim'>(gone)</span>" : ""))
         .join("<br>") + "<br>";
@@ -15774,6 +17660,12 @@ function sixTooltip(e)
             "it faster<br>";
     }
 
+    if (sixDisabled(e))
+        html += sixDisabledText + "<br>";
+
+    if (sixTtlmOff(e))
+        html += sixTtlmText + "<br>";
+
     if (!e.ssid && e.shortssid)
     {
         html +=
@@ -15782,12 +17674,44 @@ function sixTooltip(e)
             ", no known network hashes to it<br>";
     }
 
+    if (e.prof)
+        html += "<div class='tipSec'>LINK PROFILE</div>" +
+                sixProfileText(e).split(" \u00b7 ").join("<br>") + "<br>";
+
     html +=
         e.reports + " reports | last " + e.age + " s ago";
 
-    return html;
+    return "<div class='sixDetails'>" + html + "</div>";
 }
 
+
+// The capture of a BSS or station from its tooltip's CAPTURE, the
+// same file as the table row's link; clickable once the tooltip is
+// kept open
+function tipPcapLink(addr)
+{
+    return "<a class='dl' target='_blank' " +
+           "onclick='return apiLink(event, this)' " +
+           "href='/api/pcap?ta=" + addr + "'>[pcap]</a>";
+}
+
+// The cells of a network's row: the chosen columns, notes, pcap
+function networkRowHtml(n)
+{
+    return shownColumns("networks", columns).map(c =>
+            "<td>" + escapeHTML(String(cellText(n, c.key))) + "</td>"
+        ).join("") +
+        "<td>" + noteBadges(n) + "</td>" +
+        "<td>" +
+        (n.pcapb || n.pcapf
+            ? "<a class='dl' target='_blank' " +
+              "onclick='return apiLink(event, this)' " +
+              "href='/api/pcap?ta=" + n.bssid + "'>" +
+              (n.pcapb ? "beacon" : "frames") +
+              (n.pcapf ? " +" + n.pcapf : "") + "</a>"
+            : "<span class='dim'>none</span>") +
+        "</td>";
+}
 
 function updateNetworkTable()
 {
@@ -15826,20 +17750,7 @@ function updateNetworkTable()
 
         tr.dataset.bssid = n.bssid;
 
-        tr.innerHTML =
-            shownColumns("networks", columns).map(c =>
-                "<td>" + escapeHTML(String(cellText(n, c.key))) + "</td>"
-            ).join("") +
-            "<td>" + noteBadges(n) + "</td>" +
-            "<td>" +
-            (n.pcapb || n.pcapf
-                ? "<a class='dl' target='_blank' " +
-                  "onclick='return apiLink(event, this)' " +
-                  "href='/api/pcap?ta=" + n.bssid + "'>" +
-                  (n.pcapb ? "beacon" : "frames") +
-                  (n.pcapf ? " +" + n.pcapf : "") + "</a>"
-                : "<span class='dim'>none</span>") +
-            "</td>";
+        tr.innerHTML = networkRowHtml(n);
 
         tickAgeCell(tr, shownColumns("networks", columns),
                     () => cellText(n, "age"));
@@ -15967,6 +17878,10 @@ function clientValue(c, key, snapshot = false)
 
 function clientCellText(c, key)
 {
+    // The maker by the MLD address behind a random link address
+    if (key === "vendor" && c.vendormld)
+        return c.vendor + " (MLD)";
+
     if (key === "last")
         return c.lastepoch ? stampText(c.lastepoch, 0) : "-";
 
@@ -16228,6 +18143,11 @@ function stationMatches(c)
         c.roamsft ? "fast transition ft roam" : "",
         c.maxidle ? "max idle" : "",
         c.mld ? "mlo mld " + c.mld : "",
+        mldAddressOf[c.mac] ? "mld address mlo " +
+            mldAddressOf[c.mac].map(l => l.mac).join(" ") : "",
+        // Its other associations under the same MLD address
+        c.mld && mldAddressOf[c.mld]
+            ? mldAddressOf[c.mld].map(l => l.mac).join(" ") : "",
         c.assoc ? "associated" : "probing",
         m.makers.join(" "),
         m.chips.map(x => x + " chip").join(" "),
@@ -16566,6 +18486,15 @@ async function updateNetworks()
 
         networks = result.networks.map(fixP2pListen);
         sixGhzList = result.sixghz || [];
+        mlProbeLast = result.mlprobe || null;
+
+        // A 6 GHz BSS parsed from a Multi-Link probe response: a
+        // network of its own, with what the response said beside it
+        sixGhzList.forEach(e =>
+        {
+            if (e.net)
+                e.net.six = Object.assign({ ch: e.ch, entry: e }, e.prof);
+        });
 
         networks.forEach(n => tickAnchor("net|" + n.bssid, n.age));
         sixGhzList.forEach(e => tickAnchor(sixAgeKey(e), e.age));
@@ -17823,7 +19752,7 @@ function fillColumnPanel(table, panel)
  * heading) is left alone. Kept per browser as the hidden positions.
  */
 const STATIC_COLUMN_TABLES = {
-    sixghz:  "sixTable",
+    six:     "sixTable",
     catalog: "catalogTable",
     blehits: "bleHitsTable",
     stores:  "storeTable",
@@ -19852,6 +21781,7 @@ document.getElementById("filter").addEventListener("input", ev =>
 
     updateNetworkTable();
     drawNetworkGraph();
+    updateSixTable();
 });
 
 /*

@@ -60,7 +60,7 @@ int main()
 
             scanf("%d %39s %x", &same, rep, &shortSsid);
             noteSixGhz(BSS, 131, 1, shortSsid, shortSsid != 0,
-                       same ? 0x02 : 0, true, 127, REP, rep, 1);
+                       same ? 0x02 : 0, true, 127, REP, rep, 1, nullptr);
         }
         else if (!strcmp(cmd, "known"))
         {
@@ -86,7 +86,35 @@ int main()
 
             scanf("%d %d %d", &last, &ch, &oc);
             mac[5] = last;
-            noteSixGhz(BSS, oc, 1, 0, false, 0, false, 127, mac, "AP", ch);
+            noteSixGhz(BSS, oc, 1, 0, false, 0, false, 127, mac, "AP", ch,
+                       nullptr);
+        }
+        else if (!strcmp(cmd, "mld"))
+        {
+            // mld MLD_ID LINK COUNT DISABLED: REP announces it with
+            // MLD Parameters
+            int id, link, count, dis;
+
+            scanf("%d %d %d %d", &id, &link, &count, &dis);
+
+            uint8_t m[3] = { (uint8_t)id,
+                             (uint8_t)(link | ((count & 0x0F) << 4)),
+                             (uint8_t)((count >> 4) | (dis ? 0x20 : 0)) };
+
+            noteSixGhz(BSS, 137, 1, 0, false, 0, false, 127, REP, "AP", 36,
+                       m);
+        }
+        else if (!strcmp(cmd, "described"))
+        {
+            list[0].profSeen  = 1;
+            list[0].profStale = false;
+        }
+        else if (!strcmp(cmd, "state"))
+        {
+            const SixReporter &r = list[0].reps[list[0].latest];
+
+            printf("mld %d link %d count %d dis %d stale %d\n", r.mldId,
+                   r.linkId, r.bpcc, r.disabled, list[0].profStale);
         }
         else if (!strcmp(cmd, "reps"))
         {
@@ -167,3 +195,34 @@ def test_the_ap_silent_longest_makes_room(six):
     assert six("rep 1 1 131 rep 2 6 131 rep 3 11 131 rep 4 36 131 "
                "rep 1 1 131 rep 5 40 131 reps") == \
         ["1/1/131 5/40/131 3/11/131 4/36/131 latest 5"]
+
+
+def test_mld_parameters_kept_per_reporter(six):
+    # MLD ID 0, link 2, change count 0xA5 (both nibbles), disabled
+    assert six("mld 0 2 165 1 state") == \
+        ["mld 0 link 2 count 165 dis 1 stale 0"]
+
+
+def test_description_stale_once_the_count_moves(six):
+    # Described at count 3; the same count again keeps it, 4 does not
+    assert six("mld 0 1 3 0 described mld 0 1 3 0 state "
+               "mld 0 1 4 0 state described state") == [
+        "mld 0 link 1 count 3 dis 0 stale 0",
+        "mld 0 link 1 count 4 dis 0 stale 1",
+        "mld 0 link 1 count 4 dis 0 stale 0"]
+
+
+def test_no_stale_without_a_description(six):
+    assert six("mld 0 1 3 0 mld 0 1 9 0 state") == \
+        ["mld 0 link 1 count 9 dis 0 stale 0"]
+
+
+def test_placeholder_does_not_replace_the_real_entry(six):
+    # hostapd with Multiple BSSID: MLD ID 1 link 2, then 255 link 15
+    assert six("mld 1 2 0 0 mld 255 15 255 0 state") == \
+        ["mld 1 link 2 count 0 dis 0 stale 0"]
+
+
+def test_placeholder_first_then_the_real_entry(six):
+    assert six("described mld 255 15 255 0 mld 1 2 0 0 state") == \
+        ["mld 1 link 2 count 0 dis 0 stale 0"]

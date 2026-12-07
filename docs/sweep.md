@@ -119,3 +119,90 @@ each 6 GHz BSS it announces (channel, width, BSSID, co-located, and the
 same SSID, the name or the short SSID when no known name hashes to
 it), and an AP MLD lists those under the same SSID among its links as
 *announced only*.
+
+One more source: a multi-link station that probes or associates for
+several links gets the 6 GHz link described in full in the response,
+which goes out on 2.4 or 5 GHz. Width, load and power of that link
+then show as well, see [Multi-link (Wi-Fi
+7)](wifi-views.md#multi-link-wi-fi-7).
+
+A Multi-Link probe response describes the link like a beacon of its
+own: the profile's elements, plus those of the response it inherits
+(a vendor element by OUI and type, so the RSNE Overrides carry over
+beside the profile's own WMM element).
+The sensor parses that as it parses a beacon. Many clients, phones
+among them, send no Multi-Link probe request and associate for
+several links straight away; the association response describes the
+other links too, but without SSID, security and the rest, which the
+link inherits from the AP's beacon. For that the sensor keeps the
+newest beacon of a few AP MLDs, and parses the profile with what it
+inherits from there. Load, power envelope and country, which such a
+profile leaves out, stay as an earlier probe response gave them. The 6 GHz list has the
+columns of the BSSID table; an
+entry known only from a Reduced Neighbor Report fills name, BSSID,
+vendor, channel and width, a described one every column. There is no
+RSSI column: the sensor never hears 6 GHz. Its tooltip has the same
+content as that of a BSS on 2.4 or 5 GHz: security, standard and capabilities, load, power, multi-link. It
+says which response described it and how long ago, and the **6 GHz**
+row in RADIO gives the AP type (indoor/LPI, standard power, very low
+power), duplicated beacons, the minimum rate, who announces it and
+the PSD from the RNR.
+
+> [!WARNING]
+> Discovery is not passive. Each click makes the sensor transmit a
+> probe request to the AP; the AP sees a client probing it, and its
+> log or a WIDS may show it. Everything else the sensor does only
+> listens.
+
+**Discovery.** Without an MLO client nearby no response describes the
+link. Every entry has a **Discovery** button at the end of its row,
+usable while no multi-link response has described it yet and an AP
+that announces it sends a Multi-Link element; otherwise it is greyed
+out, its label says why (*no multi-link*, *other MLD* when the RNR
+places the link in another MLD than the announcing APs') and its title
+more. A description goes out of date when the AP MLD announces a new
+BSS Parameters Change Count for the link: the button is then usable
+again, its title says why (the bell notes the change too). It is the one thing the sensor sends, and
+its title says so and lists the candidates: the APs of the MLD that
+announce the BSS, 5 GHz first, then 2.4 GHz, each by RSSI. A click
+sends one directed probe request to the first, from a random locally
+administered address, as a Wi-Fi 7 client sends it: SSID, the band's
+rates, HT, Extended Capabilities, VHT (5 GHz), HE, a Multi-Link
+element of type Probe Request with the AP MLD ID (0, the MLD of the
+AP asked, or the one its RNR gives the link) and without a per-STA profile, which asks for every link in
+full, and EHT. hostapd answers with or without the AP MLD ID,
+other APs may acknowledge a request without it and not answer; the scanner stays 400 ms on that
+channel for the answer. Without one the button says *no answer, try
+2.4 GHz ch …* after 6 s, and the next click takes the next candidate.
+The sensor takes the random address as its own for that moment, so
+the radio acknowledges the answer and the AP does not repeat it. The
+AP sees a client probing it; nothing else is sent, no association
+follows. The answer is parsed like any probe response, so the row
+fills in; the request and the answer are in the AP's pcap, and the
+event log lists every request under the client that asked, with the
+random address it came from.
+
+**MLD parameters.** Where the RNR entry carries them (TBTT information
+of 16 octets or more), the tooltip names for each announcing AP the
+link ID and whose MLD the link belongs to: its own (MLD ID 0), that of
+a nontransmitted BSSID of its Multiple BSSID set (1 to 254, one MLD per
+SSID), or another one (255). Discovery asks the announcing APs of
+MLD ID 0 to 254 and names that ID in its request; for a nontransmitted
+BSSID's MLD the answer describes the link in that BSSID's profile of
+the Multiple BSSID element, which the sensor reads too (not yet seen
+from a real AP). A nontransmitted BSSID of that MLD in the table is asked first,
+directly and as its own MLD, since hostapd ignores the MLD ID and
+answers with the links of the transmitted BSSID's MLD; the button
+then says *answered without it* rather than *no answer*.
+MLD ID 255 cannot be asked through that AP; with link ID 15 it is a
+placeholder (hostapd lists a nontransmitted BSSID's link that way
+beside its real entry), which never replaces a real one. hostapd so
+far answers a request for a nontransmitted BSSID's MLD with the links
+of its own MLD only (hostapd before 167aeab4 of October 2025; OpenWrt's
+2025.08.26 build still has it). With MLO and Multiple BSSID under
+hostapd, a nontransmitted BSSID may also not answer a directed probe
+at all, so Discovery may get no answer for its MLD's links. When another link's RNR names a
+nontransmitted BSSID by another address than its index gives, that
+address is asked first, then the index one;
+the row's notes say so. A link its own MLD marks disabled shows *disabled* in the row,
+one its TID-to-link mapping leaves without traffic *off (TTLM)*.

@@ -55,7 +55,23 @@ void parseManagementFrame(const uint8_t *frame, uint16_t length,
     // 8 = Beacon, 5 = Probe Response
     if ((subtype == 8 || subtype == 5) &&
         (length <= 36 || elementsPlausible(frame + 36, length - 36)))
+    {
         parseBeacon(frame, length, rssi, channelHint);
+
+        // The BSSs of a Multiple BSSID set that send no beacons
+        nonTxUnfold(frame, length, rssi, channelHint);
+
+        // The answer to the sensor's own multi-link probe request
+        if (subtype == 5 && length >= 24)
+            mlProbeAnswered(&frame[4], &frame[16]);
+    }
+
+    // 11 = Authentication, of which the station's SAE commit
+    if (subtype == 11)
+    {
+        parseSaeCommit(frame, length, rssi, channelHint);
+        return;
+    }
 
     // 13 = Action, of which AWDL and Fine Timing Measurement
     if (subtype == 13)
@@ -330,6 +346,12 @@ void IRAM_ATTR wifiPromiscuousCallback(void *buf,
 
     if (subtype == 13 && pkt->rx_ctrl.sig_len >= 24 + 3 + 4 &&
         frame[24] == 4 && (frame[25] == 32 || frame[25] == 33))
+        parsed = true;
+
+    // 11 authentication: an SAE commit (algorithm 3, sequence 1)
+    if (subtype == 11 && pkt->rx_ctrl.sig_len >= 24 + 8 + 4 &&
+        frame[24] == 3 && frame[25] == 0 && frame[26] == 1 &&
+        frame[27] == 0)
         parsed = true;
 
     bool wanted =

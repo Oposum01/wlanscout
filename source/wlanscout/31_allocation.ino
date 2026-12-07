@@ -113,6 +113,15 @@ void allocateTables()
         (SixGhzBss *)allocateTable("6 GHz BSS",
                                    sizeof(SixGhzBss) * MAX_SIXG_BSS);
 
+    // Not fatal without: the 6 GHz list then shows the profile only
+    sixNets =
+        (WiFiNetwork *)allocateTable("6 GHz networks",
+                                     sizeof(WiFiNetwork) * MAX_SIXG_BSS);
+
+    mlBeacons =
+        (MlBeacon *)allocateTable("AP MLD beacons",
+                                  sizeof(MlBeacon) * ML_BEACON_CACHE);
+
     bssNames =
         (BssName *)allocateTable("bss names",
                                  sizeof(BssName) * MAX_BSS_NAMES);

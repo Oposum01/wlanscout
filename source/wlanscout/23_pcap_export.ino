@@ -234,6 +234,11 @@ void refreshPcapCounts()
             taIndexAdd(clients[i].mac, 1, i);
     }
 
+    // The nontransmitted BSSIDs, few: the beacons of their
+    // transmitted BSSID count for them too, see txBeaconFrom()
+    static uint16_t ntx[16];
+    uint8_t         ntxCount = 0;
+
     for (int i = MAX_NETWORKS - 1; i >= 0; i--)
     {
         networks[i].pcapFrames = 0;
@@ -241,6 +246,10 @@ void refreshPcapCounts()
 
         if (networks[i].valid)
             taIndexAdd(networks[i].bssid, 0, i);
+
+        if (networks[i].valid && networks[i].ntxIndex != 0 &&
+            ntxCount < sizeof(ntx) / sizeof(ntx[0]))
+            ntx[ntxCount++] = i;
     }
 
     // Both logs, one after the other
@@ -302,6 +311,35 @@ void refreshPcapCounts()
                 assocHistory[e.idx].sta.pcapFrames++;
         }
 
+        static const uint8_t none[6] = {0};
+
+        for (uint8_t k = 0; k < ntxCount; k++)
+        {
+            WiFiNetwork &n = networks[ntx[k]];
+
+            if (txBeaconFrom(data, v.length, n.ntxOf) ||
+                (memcmp(n.ntxRnr, none, 6) != 0 &&
+                 (memcmp(ta, n.ntxRnr, 6) == 0 ||
+                  directedProbeTo(data, v.length, n.ntxRnr))))
+                n.pcapFrames++;
+        }
+
+        // A probe request sent to it, the sensor's multi-link one too
+        if (!(counted & 1) && directedProbeTo(data, v.length, &data[4]))
+        {
+            for (int16_t j = taBucket[data[9]]; j >= 0; j = taIndex[j].next)
+            {
+                const TaIndexEntry &e = taIndex[j];
+
+                if (e.kind == 0 && memcmp(e.mac, &data[4], 6) == 0)
+                {
+                    networks[e.idx].pcapFrames++;
+                    counted |= 1;
+                    break;
+                }
+            }
+        }
+
         // An ad-hoc network's members send from their own address
         if (!(counted & 1) && v.length >= 22 &&
             memcmp(&data[16], ta, 6) != 0)
@@ -336,6 +374,10 @@ void refreshPcapCounts()
                 break;
             }
         }
+
+        for (uint8_t k = 0; k < ntxCount; k++)
+            if (memcmp(networks[ntx[k]].ntxOf, bssid, 6) == 0)
+                networks[ntx[k]].pcapBeacon = true;
 
         // A slot per member of an ad-hoc network, its BSSID in Addr3
         const PcapRecord &r = beaconSlots[b].rec;
@@ -404,6 +446,10 @@ struct PcapMerge
     bool        haveTa;
     uint8_t     ta[6];
     bool        taIbss;     // ta is an ad-hoc network's BSSID
+    bool        haveTx;     // ta is a nontransmitted BSSID: the
+    uint8_t     tx[6];      // transmitted one, whose beacons carry it
+    bool        haveAlt;    // and the address an RNR names it by,
+    uint8_t     alt[6];     // see ntxRnrCheck()
 
     FrameCursor ring;
     FrameCursor assoc;
@@ -420,6 +466,30 @@ struct PcapMerge
     uint8_t     beaconPos;
 };
 
+/*
+ * A probe request addressed to this AP (Addr1), not broadcast: it
+ * belongs to the AP's capture, whoever sent it; the sensor's own
+ * multi-link probe request is one
+ */
+bool directedProbeTo(const uint8_t *data, uint16_t length,
+                     const uint8_t *bssid)
+{
+    return length >= 24 && (data[0] & 0xFC) == 0x40 &&
+           memcmp(&data[4], bssid, 6) == 0 && !(data[4] & 0x01);
+}
+
+/*
+ * A beacon or probe response of a Multiple BSSID set's transmitted
+ * BSSID: it carries the nontransmitted BSSIDs' profiles too, so it
+ * belongs to their captures and counts as well
+ */
+bool txBeaconFrom(const uint8_t *data, uint16_t length, const uint8_t *tx)
+{
+    return length >= 16 &&
+           ((data[0] & 0xFC) == 0x80 || (data[0] & 0xFC) == 0x50) &&
+           memcmp(&data[10], tx, 6) == 0;
+}
+
 // The next frame of a log that passes the address filter
 bool pcapMergeFetch(struct PcapMerge &m, struct FrameCursor &c,
                     struct PcapView &v)
@@ -431,6 +501,11 @@ bool pcapMergeFetch(struct PcapMerge &m, struct FrameCursor &c,
         // each member sends from its own address
         if (!m.haveTa ||
             (v.length >= 16 && memcmp(&v.data[10], m.ta, 6) == 0) ||
+            directedProbeTo(v.data, v.length, m.ta) ||
+            (m.haveTx && txBeaconFrom(v.data, v.length, m.tx)) ||
+            (m.haveAlt && ((v.length >= 16 &&
+                            memcmp(&v.data[10], m.alt, 6) == 0) ||
+                           directedProbeTo(v.data, v.length, m.alt))) ||
             (v.length >= 22 && (isNanCluster(m.ta) || m.taIbss) &&
              memcmp(&v.data[16], m.ta, 6) == 0))
         {
@@ -464,6 +539,7 @@ void pcapMergeStart(struct PcapMerge &m, bool wantRing, bool wantAssoc,
         const PcapRecord &r = beaconSlots[i].rec;
 
         if (m.haveTa && memcmp(beaconSlots[i].bssid, m.ta, 6) != 0 &&
+            !(m.haveTx && memcmp(beaconSlots[i].bssid, m.tx, 6) == 0) &&
             !(m.taIbss && r.length >= 22 &&
               memcmp(&r.data[16], m.ta, 6) == 0))
             continue;
@@ -549,11 +625,28 @@ void sendPcap()
 
     m.haveTa = reqHasArg("ta") && parseMacArg(reqArg("ta"), m.ta);
     m.taIbss = false;
+    m.haveTx = false;
+    m.haveAlt = false;
 
     for (int i = 0; m.haveTa && i < MAX_NETWORKS; i++)
-        if (networks[i].valid && networks[i].ibss &&
-            memcmp(networks[i].bssid, m.ta, 6) == 0)
+    {
+        if (!networks[i].valid || memcmp(networks[i].bssid, m.ta, 6) != 0)
+            continue;
+
+        if (networks[i].ibss)
             m.taIbss = true;
+
+        if (networks[i].ntxIndex != 0)
+        {
+            m.haveTx = true;
+            memcpy(m.tx, networks[i].ntxOf, 6);
+
+            static const uint8_t none[6] = {0};
+
+            m.haveAlt = memcmp(networks[i].ntxRnr, none, 6) != 0;
+            memcpy(m.alt, networks[i].ntxRnr, 6);
+        }
+    }
 
     /*
      * Which of the three buffers to export. The settings page

@@ -408,6 +408,16 @@ struct DeviceIds
     char     hpNumber[13];
 };
 
+// One advertised TID-To-Link Mapping, see ttlmOf()
+struct TtlmInfo
+{
+    uint8_t  ctrl;
+    uint16_t links;              // links any TID is mapped to
+    bool     split;              // TIDs mapped to different links
+    int32_t  switchMs;
+    int32_t  durationMs;
+};
+
 struct WiFiNetwork : DeviceIds
 {
     bool     valid;
@@ -531,6 +541,16 @@ struct WiFiNetwork : DeviceIds
     // link ID, and the beacons left until the first goes
     uint16_t mlRemoving;
     uint16_t mlRemoveIn;
+
+    // Advertised TID-To-Link Mapping, see ttlmOf(): the times as at
+    // ttlmAt (millis())
+    uint8_t  ttlmCount;
+    TtlmInfo ttlm[2];
+    uint32_t ttlmAt;
+
+    // Spatial Reuse Parameter Set (ext 39) as sent, srLen 0 = none
+    uint8_t  sr[19];
+    uint8_t  srLen;
 
     // Multi-Link element (802.11be), see parseMultiLink()
     MloInfo  mlo;
@@ -676,6 +696,34 @@ struct WiFiNetwork : DeviceIds
     int8_t   acmMask;            // WMM ACM per AC, bit = ACI, -1 none
 
     /*
+     * WMM Parameter element as sent: QoS Info (bit 7 U-APSD), then
+     * per AC record ACI/AIFSN, ECWmin/ECWmax, TXOP limit (2, in
+     * 32 us), in the order of the element. wmmLen 0 = none.
+     */
+    uint8_t  wmm[17];
+    uint8_t  wmmLen;
+
+    // HT Operation, octet 2 of its information: bits 0-1 HT
+    // Protection, bit 2 non-greenfield STAs, bit 4 OBSS non-HT STAs
+    // present; 255 without the element
+    uint8_t  htProt;
+
+    bool     extKeyId;           // RSN Capabilities, see RsnInfo
+    bool     ocvc;
+
+    // A nontransmitted BSSID of a Multiple BSSID set, see
+    // nonTxUnfold(): the transmitted BSSID whose beacons carry it, and
+    // its index there; 0 for any other BSS
+    uint8_t  ntxOf[6];
+    uint8_t  ntxIndex;
+
+    // The address the RNR of another link of its AP MLD names it by,
+    // when that is not the one its index gives (ntxRnrCheck()), and
+    // the AP whose RNR says so; zero when they agree or none says
+    uint8_t  ntxRnr[6];
+    uint8_t  ntxRnrBy[6];
+
+    /*
      * Wi-Fi Alliance elements, see parseWfaElements(): the RSNE
      * and RSNXE Override for newer clients, MBO-OCE, NAN. P2P and
      * Wi-Fi Display are in DeviceIds.
@@ -685,6 +733,7 @@ struct WiFiNetwork : DeviceIds
     char     ovrPairwise[36];
     uint8_t  ovrPmf;             // 0 none, 1 capable, 2 required
     bool     ovrH2E;             // RSNXE Override: SAE hash-to-element
+    bool     h2eOnly;            // BSS membership selector 123
     bool     wfaCapaSeen;        // Wi-Fi Alliance Capabilities
     uint8_t  wfaCapa;            // its first octet, WFA_CAPA_*
     bool     mboSeen;
@@ -922,6 +971,12 @@ struct ClientEntry : DeviceIds
     uint32_t assocComeback;
     char     probeSSID[MAX_PROBE_SSIDS][33];
 
+    // Short SSID List (extension element 58) of its last probe
+    // request that had one: CRC-32 of each SSID it looks for, a 6 GHz
+    // scan's way of asking for several at once; 0 is the wildcard
+    uint32_t shortSsids[4];
+    uint8_t  shortSsidCount;
+
     // From probe request and (re)association request
     bool     sawAssoc;
     uint32_t assocFrames;
@@ -955,6 +1010,23 @@ struct ClientEntry : DeviceIds
     bool     ftmParamSeen;
     uint8_t  ftmParam[9];        // FTM Parameters of its request
     bool     band6;
+
+    // Power Capability (33) of its association request, in dBm
+    bool     pwrSeen;
+    int8_t   pwrMin;
+    int8_t   pwrMax;
+
+    bool     h2e;                // RSNXE: SAE hash-to-element
+
+    // Non-AP STA Regulatory Connectivity (ext 137), from its request
+    // or a per-STA profile: bit 0/1 indoor AP valid/connected, bit 2/3
+    // standard power AP valid/connected; bit 7 = seen
+    uint8_t  regConn;
+
+    // From its SAE commit (authentication, algorithm 3, sequence 1):
+    // the group, and the status, 126 hash-to-element, 127 SAE-PK
+    uint16_t saeGroup;           // 0 = none seen
+    uint16_t saeStatus;
 
     // The detail behind 11k and 11v, see rrmCapsOf() / wnmCapsOf()
     uint64_t rrmCaps;
@@ -1207,6 +1279,15 @@ struct SixReporter
     uint8_t  channel;
     uint8_t  opClass;
     uint32_t lastSeen;
+
+    // MLD Parameters of its RNR entry (TBTT information of 16
+    // octets or more): MLD ID 0 its own MLD, 1 to 254 that of a
+    // nontransmitted BSSID of its Multiple BSSID set, 255 another
+    bool     haveMld;
+    uint8_t  mldId;
+    uint8_t  linkId;
+    uint8_t  bpcc;             // BSS Parameters Change Count
+    bool     disabled;         // Disabled Link Indication
 };
 
 struct SixGhzBss
@@ -1221,6 +1302,13 @@ struct SixGhzBss
     bool     coLocated;
     bool     unsolicited;
     int8_t   psd;              // 127 = not reported
+
+    // The BSS Parameters Change Count last announced for it; moved
+    // since the multi-link response that described it, that
+    // description is out of date (profStale)
+    bool     haveBpcc;
+    uint8_t  bpcc;
+    bool     profStale;
     // The APs announcing it, often one per band of the same device.
     // Name and channel as they last reported, since an AP may leave
     // the network table well before this entry does; the operating
@@ -1230,9 +1318,78 @@ struct SixGhzBss
     char     ssid[33];
     uint32_t lastSeen;
     uint32_t reports;
+
+    // From the complete per-STA profile of this link in the
+    // Multi-Link element of a probe or association response sent
+    // on 2.4 or 5 GHz by an AP of the same MLD: what otherwise only
+    // the 6 GHz beacons say, which this sensor cannot hear. See
+    // sixFromProfile().
+    uint32_t profSeen;          // millis(), 0 = none yet
+    uint8_t  profFrom;          // 5 probe response, 1 association response
+    uint8_t  profVia[6];        // the AP that sent it
+    uint8_t  profLink;          // link ID
+    uint16_t profBi;            // beacon interval in TU, 0 = not given
+    int16_t  profSta;           // BSS Load: stations, -1 = no BSS Load
+    int16_t  profUtil;          // BSS Load: channel utilisation in %
+    uint8_t  profPrimary;       // 0 = no HE 6 GHz Operation information
+    uint16_t profWidth;         // MHz, EHT Operation before HE Operation
+    uint8_t  profCentre;
+    uint16_t profPunct;         // EHT disabled subchannels
+    char     profCc[3];
+    uint8_t  profTpe[2][12];
+    uint8_t  profTpeLen[2];
+
+    // HE 6 GHz Operation Information as given
+    uint16_t profHeWidth;
+    uint8_t  profHeCentre;
+    uint8_t  profCtrl;          // bit 2 duplicate beacon, 3-5 AP type
+    uint8_t  profMinRate;       // Mbit/s
 };
 
 SixGhzBss *sixGhz = nullptr;          // PSRAM
+
+/*
+ * The last multi-link probe request sent (38_ml_probe.ino), for the
+ * page: to whom, when, and whether a probe response came back to its
+ * random address (with or without the link asked about)
+ */
+struct MlProbeResult
+{
+    uint8_t  bssid[6];
+    uint8_t  mac[6];
+    uint32_t sentAt;                // millis(), 0 none yet
+    bool     answered;
+};
+
+MlProbeResult mlProbeLast;
+
+/*
+ * The 6 GHz BSS of the same slot as a network of its own, parsed
+ * like a beacon from a Multi-Link probe or association response
+ * (see sixParsePending()). Valid only while its BSSID is that of
+ * sixGhz[] in the same slot; PSRAM, nullptr if that failed.
+ */
+struct WiFiNetwork *sixNets = nullptr;
+
+/*
+ * The newest beacon of an AP MLD that announces other links in its
+ * RNR: an association response describes a 6 GHz link without SSID,
+ * RSN and the rest it inherits, so those come from here. A few, kept
+ * by age; PSRAM, nullptr if that failed.
+ */
+#define ML_BEACON_CACHE 8
+
+struct MlBeacon
+{
+    bool     valid;
+    uint8_t  bssid[6];
+    uint8_t  tsf[8];
+    uint16_t len;
+    uint32_t at;
+    uint8_t  ies[1200];
+};
+
+MlBeacon *mlBeacons = nullptr;
 
 // The newest beacon of a BSSID, see BeaconSlot
 struct PcapRecord

@@ -36,6 +36,19 @@ graph). Its *scan only channel 36* button narrows the sweep to that
 channel, see [Sweep and reception](sweep.md#the-sweep). This is the
 view the network table belongs to.
 
+At the right end of the heading line is a **6 GHz** button, greyed out
+until an AP on 2.4 or 5 GHz announces a 6 GHz BSS. It switches the
+graph to the 6 GHz BSSs as announced (Reduced Neighbor Report,
+multi-link responses), across the European range, channels 1 to 93
+(5925-6425 MHz), or the whole band once one lies beyond; faint lines
+mark the fixed 80 and 160 MHz blocks. The sensor does not hear 6 GHz,
+so there is no RSSI: every BSS has the same height, the width and
+centre from a multi-link description where there is one, else from the
+operating class around the primary channel. A hover shows its tooltip
+from the 6 GHz list, a click keeps it open; the lit button goes back.
+The network table stays as it is, the 6 GHz list below it is that
+band's table. The choice is not kept over a reload.
+
 #### Special shapes
 
 An 802.11b-only BSS is drawn as the DSSS bell described above:
@@ -62,7 +75,9 @@ A Wi-Fi 7 BSS that leaves 20 MHz subchannels out of its width
 (preamble puncturing, from the EHT Operation element) keeps its whole
 trapeze, the subchannels left out cross-hatched in its colour, with
 the marker of the [airtime hatch](#reported-airtime-hatch) in that
-colour at their top right, and a *Punctured* row in RADIO; over the
+colour at their top right, and a *Punctured* row in CAPABILITIES (the
+channels, their frequencies and the Disabled Subchannel Bitmap of the
+EHT Operation, e.g. `40 left out (5190–5210 MHz), bitmap 0x0002`); over the
 hatch the tooltip starts with what is left out. An AP may also
 puncture dynamically, leaving a subchannel out while other BSSs load
 it and taking it back afterwards; the graph shows what the last beacon
@@ -71,6 +86,14 @@ says. Each switch rings the bell, and an AP that does this all day is
 bell](anomalies.md#configuration-changes-and-the-bell).
 
 ![Example: a Wi-Fi 7 AP on 36/160 leaving out 44 and 48](images/29-puncturing.png)
+
+A Wi-Fi 7 AP may also run wider for Wi-Fi 7 stations than for the
+others: HT, VHT and HE Operation say 80 MHz, EHT Operation 160 MHz
+around another centre. Table, graph and filter take the wider one; the
+Channel row in RADIO gives both, e.g. *64 · 160 MHz for Wi-Fi 7, 80 MHz
+for older stations · 5170–5330 MHz (centre channel 50)*. A subchannel
+punctured there then lies within the trapeze as well. The filter finds
+such a BSS by either width, `160mhz` and `80mhz`.
 
 *Example: a Wi-Fi 7 AP on channel 36 with 160 MHz that leaves out 44
 and 48. The trapeze still spans 36–64, the two subchannels are
@@ -177,7 +200,9 @@ reverses the order.
 
 ### Filter and Flush
 
-**The filter** above the graph narrows table and graph alike. Every
+**The filter** above the graph narrows table and graph alike, the 6 GHz
+table and its graph too (an announced BSS by what its tooltip says:
+SSID, BSSID, channel, width, the announcing APs). Every
 word has to match somewhere, and it searches more than the columns:
 the tooltip's capabilities, 11k and 11v detail, multi-link, spatial
 streams, Tx power envelope, unknown elements and the notes as well. So
@@ -206,9 +231,19 @@ all:
 | `mlo` | multi-link (Wi-Fi 7) |
 | `changed` | configuration changed (the bell) |
 | `collision` | BSS colour also used by another device on the channel |
+| `mbssid` | in a Multiple BSSID set, both sides (`nontransmitted`: the BSSIDs without beacons of their own) |
 
 Beyond these, any word of a tooltip line or a note works too: `tkip`,
 `evil twin`, `dfs`, a manufacturer or an AP name.
+
+A network's tooltip marks the filter's words in yellow where they are
+in its text, and scrolls down to the first one if it is further down
+than the tooltip shows. A word the filter adds itself marks what it
+stands for: `mlo` the MULTI-LINK section and *MLD*, `wifi7` *Wi-Fi 7*,
+`80mhz` *80 MHz*, `2ss` *2 spatial streams*, `ibss` *ad-hoc*, `ranging`
+*FTM*, `mbssid` *Multiple BSSID*. Terms of the form key:value mark nothing. A hit in the folded
+details puts a yellow dot after *N more* and marks the topics that hold
+it (*Device*, say), so it is not missed while they are folded.
 
 **Flush**, at the right end of the filter row above the graph's top
 right corner, empties the network table on the sensor, after asking:
@@ -367,25 +402,61 @@ OUIs, *TP-Link*, *Samsung*, *HUAWEI*, where the IEEE registry spells it
 in several ways or cuts it off after 20 characters; the Vendor column
 keeps the registry's name. Then:
 
+The tooltip has two levels. On top an overview in plain words, then
+the notes, then the details, folded under a blue bar that counts them
+and names their topics, *▸ 24 more · Capabilities · Airtime · …*.
+Whatever is odd among them has a note above, so the fold hides
+numbers, never a finding. They start folded, hovering always; in a
+tooltip kept open by a click (or a tap) the bar unfolds them, and the
+tooltip moves up as far as it would reach past the screen.
+
 | Section | Holds |
 |---------|-------|
 | REMOTE ID | only for a drone: status, height, altitudes, speed and heading, map links to drone and pilot, EU class, self-ID text, age of the report |
-| RADIO | channel, width, standard, rates, and what the AP says about itself: [the list](#what-radio-and-security-show) below, the detail under [Radio](#radio) |
-| SECURITY | security, AKM (the login method: PSK, SAE, EAP …), ciphers and PMF, WPS, and more: [the list](#what-radio-and-security-show) below |
+| RADIO | channel, width, the occupied range; standard with the announced generations and spatial streams; ad hoc; the 6 GHz BSSs it announces |
+| SECURITY | security, AKM (the login method: PSK, SAE, EAP …), ciphers and PMF, WPS |
 | MESH | peerings and path selection of an 802.11s mesh BSS |
+| ROAMING | what it offers: 802.11k, v, r, MBO, FTM |
+| MULTI-LINK | the AP MLD and its links |
+| POWER | country, Tx power envelope, power constraint, TPC report |
+| LOAD | stations observed, BSS load, beacon interval, the DTIM period (every how many beacons the AP sends buffered broadcasts) with buffered group traffic and the stations with frames waiting (TIM) |
+| CHANGES | the configuration changes, eight per BSS, the old value struck through, and AP restarts with how long it had been up, see [Configuration changes and the bell](anomalies.md#configuration-changes-and-the-bell) |
+| NOTES | the coloured hints |
+
+The details:
+
+| Section | Holds |
+|---------|-------|
+| CAPABILITIES | what the VHT/HE/EHT capabilities say beyond the standard, co-hosted BSS, puncturing, TWT, the basic rates, the operating mode, ERP, HT protection |
+| AIRTIME | BSS colour, spatial reuse, the WMM parameters, QoS Management, available admission capacity, extended BSS load, the beacon gaps, BSS Max Idle Period, Quiet intervals |
+| SECURITY | pre-authentication, Hotspot 2.0, beacon protection, OCV, extended key ID, the RSNE/RSNXE Override, Interworking, the OWE transition partner |
 | ROAMING | the 11k, 11v and 11r detail (with the mobility domain), MBO-OCE (cellular data aware, OCE, channels to avoid), the measurement pilot interval |
 | FTM | Fine Timing Measurement seen with this BSSID as the responder, see below |
-| MULTI-LINK | the AP MLD, its links, EML and MLD capabilities |
-| POWER | country, Tx power envelope, power constraint, TPC report, Quiet intervals |
-| LOAD | stations observed, BSS load, beacon interval, the DTIM period (every how many beacons the AP sends buffered broadcasts) with buffered group traffic and the stations with frames waiting (TIM), the beacon gaps, extended BSS load, available admission capacity, BSS Max Idle Period, ERP |
+| MULTI-LINK | EML and MLD capabilities, TID-to-link mapping |
+| POWER | Tx power envelopes that are no single figure |
+| DEVICE | vendor elements, Multiple BSSID, ad-hoc members, NAN, camera kit, Apple accessory, Multi-band, Wi-Fi Direct, printer |
 | TIME | the AP's uptime from the beacon timestamp and when that last went back, the AP's clock from its Time Advertisement, its time zone |
-| CHANGES | the configuration changes, eight per BSS, the old value struck through, and AP restarts with how long it had been up, see [Configuration changes and the bell](anomalies.md#configuration-changes-and-the-bell) |
-| CAPTURE | beacons heard, how long the BSS is known, what is in the capture buffer |
-| NOTES | the coloured hints, always last |
+| CAPTURE | beacons heard, how long the BSS is known, what is in the capture buffer, with a *[pcap]* link to it (the row's file; clickable once the tooltip is kept open) |
+
+**Nontransmitted BSSIDs.** With Multiple BSSID only one BSSID of a
+radio sends beacons; the others are profiles in them, each with its
+own SSID and whatever else differs. The sensor unfolds each profile
+into a row of its own, its address from its index, channel, RSSI and
+age from the transmitted BSSID; the tooltip says *Nontransmitted
+BSSID (index 1) of the Multiple BSSID set of …*, and the *Multiple
+BSSID* row in the details (DEVICE) of the transmitted BSSID lists the
+members. The filter finds both sides with `mbssid`, the bell watches
+each like any BSS. Its capture link and frame count take in the
+transmitted BSSID's beacons and probe responses, which carry its
+profile, besides the probe requests sent to it. When the RNR of
+another link of its AP MLD names it by another address than its
+index gives, an amber note says so (*Address differs*), and the
+frames to and from that address count for it too.
 
 #### What RADIO and SECURITY show
 
-RADIO, as far as the beacons carry it:
+What the beacons say about the radio and about the AP itself, in the
+overview or in the details (CAPABILITIES, AIRTIME, DEVICE):
 
 - channel, width, the occupied range, the centre if it is not the
   channel itself
@@ -396,7 +467,7 @@ RADIO, as far as the beacons carry it:
 - QoS Management: DSCP policy, SCS traffic description (a client asks
   for priority for one of its flows, a call for instance; from the
   Wi-Fi Alliance Capabilities element)
-- the BSS colour and announced switches; Multiple BSSID
+- the BSS colour and announced switches, spatial reuse; Multiple BSSID
 - the 6 GHz BSSs it announces (channel, width, BSSID, co-located, SSID)
 - Multi-band: the same AP on another band for Fast Session Transfer,
   60 GHz (802.11ad) with its channel and centre, BSSID and beacon
@@ -409,13 +480,17 @@ RADIO, as far as the beacons carry it:
   connection, device name) and Miracast, an HP printer's model, a
   wireless camera kit's status
 
-SECURITY:
+SECURITY, the first line in the overview, the rest in the details:
 
 - security, AKM, ciphers, PMF and, on the same line, WPS with the
   device name, manufacturer and model it announces; the config methods
   and AP Setup Locked are kept from the probe responses, a beacon
   without them does not clear them
-- pre-authentication, Hotspot 2.0, beacon protection
+- pre-authentication, Hotspot 2.0, beacon protection, operating
+  channel validation (OCV: both sides confirm the channel in the
+  handshake, against a man in the middle on another channel) and
+  extended key ID (a new pairwise key without a gap); only what is
+  announced, nothing is missed
 - the RSNE/RSNXE Override: the security offered to Wi-Fi 7 clients
   beside the RSN element for all others
 - Interworking (access network type, Internet, venue, HESSID) and the
@@ -518,6 +593,14 @@ were seen, two or more are a blue note. Colour 0 is no colour: the
 tooltip shows *0 (none)*, spatial reuse stays off, a blue note says
 so, and it is never a collision.
 
+**Spatial reuse** (AIRTIME, ext 39, Wi-Fi 6) says how far the AP lets
+its clients ignore other BSSs: a frame of another colour heard below
+the OBSS PD level may be taken for noise and sent over at lower power.
+The row gives that level for other BSSs (up to −62 dBm without an
+offset, or *off*), the spatial reuse group (the BSSs of one operator)
+with its own range, its colours, those heard on the channel with their
+names, and the number of partial BSSIDs, and whether PSR is allowed.
+
 **Ad-hoc networks (IBSS)** have no access point: their stations take
 turns sending the beacon, all with the same BSSID, and the capability
 field says IBSS instead of ESS. In practice they are mostly the setup
@@ -568,7 +651,7 @@ basic rates, Country element and old standard.
 #### Roaming: 11k and 11v
 
 `11k` and `11v` in the table only say that the elements are there. The
-ROAMING section spells out what is behind them:
+ROAMING section of the details spells out what is behind them:
 
 - **11k** — the bits of the RM Enabled Capabilities
   element (70): link measurement, neighbor report, beacon passive,
@@ -636,7 +719,16 @@ OpenWrt AP MLD with links on 2.4, 5 and 6 GHz:
 - **MLD links** are all BSSIDs heard with the same MLD address, sorted
   by link ID, plus 6 GHz BSSs one of them announces under the same SSID
   in its Reduced Neighbor Report, marked *announced only*: see
-  [6 GHz](sweep.md#6-ghz).
+  [6 GHz](sweep.md#6-ghz). The sensor cannot hear 6 GHz, but a
+  multi-link station that asks with a Multi-Link probe request, or
+  associates for several links, gets the whole description of the
+  6 GHz link in the probe or association response on 2.4 or 5 GHz.
+  The sensor reads it from there: width and centre from the link's own
+  EHT or HE Operation (which may say 320 MHz where the RNR's class says
+  160), BSS Load, Tx power envelope, country and beacon interval. The
+  6 GHz row then says where it came from and how long ago instead of
+  *announced only*, and the 6 GHz list's tooltip has it under LINK
+  PROFILE.
 - **Up to n links at once** is the Maximum Number Of Simultaneous Links
   field plus one; the field counts one less.
 - **EML** is the enhanced multi-link mode: EMLSR (one radio listening on
@@ -645,7 +737,13 @@ OpenWrt AP MLD with links on 2.4, 5 and 6 GHz:
   transition timeout.
 - **MLD** lists TID-to-link mapping negotiation (not supported, all TIDs
   to one link set, or per TID), SRS, AAR, link reconfiguration and
-  aligned TWT.
+  aligned TWT, and an NSTR mobile AP MLD (AP MLD Type Indication): an
+  AP that cannot send on one link while receiving on the other,
+  typically a phone's hotspot, with beacons on its primary link only.
+- **TTLM** is the TID-to-link mapping the AP MLD advertises: which
+  links the traffic identifiers are on, the links left out named as
+  off, from when (switch time against the beacon's clock) and for how
+  long (expected duration); or the return to the default mapping.
 
 An AP removing a link sends a Reconfiguration Multi-Link element beside
 the Basic one, a blue note. The station side is under
@@ -668,7 +766,8 @@ included) per channel width (20, 40, 80, 160, 320 MHz) or as PSD (power
 spectral density, per MHz) per 20 MHz subchannel, the form 6 GHz uses.
 An AP can send more than one. A plain EIRP that is the same for every
 width and at least 18 dBm is shown as `TPE 23 dBm` on that line;
-anything else gets an Envelope row of its own, up to two:
+anything else gets an Envelope row of its own, up to two, in the details
+(POWER):
 
 ```
 Envelope   local EIRP 20 MHz 23 dBm, 40 MHz 20 dBm, 80 MHz 17 dBm
@@ -700,8 +799,8 @@ average 45, 38, 30 %* is a load on the rise. The sensor counts both
 itself, open page or not, from the first beacon it heard with the
 element; a BSS that drops the element starts anew.
 
-**Extended BSS Load** (element 193, from VHT on) adds to the BSS load
-line: MU-MIMO capable stations, how often spatial streams go unused and
+**Extended BSS Load** (element 193, from VHT on) is the *Extended* row
+in the details (AIRTIME): MU-MIMO capable stations, how often spatial streams go unused and
 how busy the secondary 20, 40 and 80 MHz channels were — the part of a
 wide channel the primary-channel utilisation does not see, and what
 the [airtime hatch](#reported-airtime-hatch) draws. Secondary channels
@@ -713,6 +812,19 @@ with every field zero; then the row is left out.
 Either of the first two is an amber note. Broadcom APs send the same
 content a second time as element 47, the number from the 802.11g
 draft; that one is passed over.
+
+**HT protection** is the mode from the HT Operation element: none,
+non-member (legacy devices on the channel outside the BSS), 20 MHz (an
+HT client limited to 20 MHz in a 20/40 BSS) or non-HT mixed (a client
+without HT associated), with *OBSS non-HT stations present* when the
+AP says so. Non-member and non-HT mixed are a blue note.
+
+**WMM** lists the EDCA parameters the AP gives its clients, voice
+first: AIFSN, contention window and TXOP limit per access category,
+and U-APSD when offered. What the AP uses itself is not in the beacon.
+Usual are VO 2, 3–7; VI 2, 7–15; BE 3, 15–1023; BK 7, 15–1023. An
+AIFSN below 2, or best effort or background as aggressive as voice,
+is an amber note.
 
 #### Time
 

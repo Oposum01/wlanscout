@@ -20,7 +20,7 @@ def test_one_band_then_both_again(opened):
     opened.js("liveData = null; setChannels(c => true); localStorage.removeItem('wlanscout.graphBand'); graphBand = ''")
     start = bands(opened)
 
-    assert start["buttons"] == ["24", "5"]
+    assert start["buttons"] == ["24", "5", "6off"]
     assert start["hits"] == ["24", "5"]
 
     click_button(opened, "5")
@@ -29,7 +29,7 @@ def test_one_band_then_both_again(opened):
     # Only 5 GHz drawn, a button to switch to 2.4 GHz beside it; the
     # sweep untouched
     assert five["hits"] == ["5"]
-    assert five["buttons"] == ["5", "24"]
+    assert five["buttons"] == ["5", "24", "6off"]
     assert five["plan"] == start["plan"]
     assert opened.js("localStorage.getItem('wlanscout.graphBand')") == "5"
 
@@ -46,7 +46,7 @@ def test_no_buttons_for_a_sweep_over_one_band(opened):
 
     got = bands(opened)
 
-    assert got["buttons"] == []
+    assert got["buttons"] == ["6off"]
     assert opened.js("graphBand") == ""
 
 

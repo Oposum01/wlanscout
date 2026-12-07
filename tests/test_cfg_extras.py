@@ -107,6 +107,8 @@ def differ(tmp_path_factory):
             piece(src, "const uint8_t cfgRates[]", ";"),
             tshark.cut(src, "bool ehtOperationOf("),
             tshark.cut(src, "bool mlRemovalOf("),
+            tshark.cut(src, "struct TtlmInfo"),
+            tshark.cut(src, "uint8_t ttlmOf("),
             tshark.cut(src, "uint8_t broadcastTwtOf("),
             tshark.cut(src, "void puncturedText("),
             tshark.cut(src, "void cfgExtrasOf("),
@@ -252,6 +254,61 @@ def test_mlo_links_from_the_rnr(differ):
     before = SSID + ml + rnr(1)
     after = SSID + ml + rnr(2)
     assert diff(differ, before, after) == [("MLO links", "0, 1", "0, 2")]
+
+
+def six_rnr(oc, link, count, disabled=False):
+    """One RNR entry with MLD Parameters: MLD ID 0, link, change count"""
+    mld = bytes([0, link | (count & 0x0F) << 4,
+                 count >> 4 | (0x20 if disabled else 0)])
+    tbtt = bytes(1) + bytes.fromhex("aabbccddeeff") + bytes(4) + \
+        bytes(2) + mld
+    return ie(201, bytes([0x00, 0x10, oc, 0x01]) + tbtt)
+
+
+def test_six_link_parameters_changed(differ):
+    assert diff(differ, SSID + six_rnr(131, 2, 0x1F),
+                SSID + six_rnr(131, 2, 0x20)) == \
+        [("6 GHz link parameters", "link 2: 31", "link 2: 32")]
+
+
+def test_six_link_disabled(differ):
+    assert diff(differ, SSID + six_rnr(137, 1, 5),
+                SSID + six_rnr(137, 1, 5, True)) == \
+        [("6 GHz link disabled", "-", "1")]
+
+
+def test_count_of_a_link_not_on_6ghz_left_alone(differ):
+    # Operating class 115 is 5 GHz: that link's own beacons are heard
+    assert diff(differ, SSID + six_rnr(115, 1, 3),
+                SSID + six_rnr(115, 1, 4)) == []
+
+
+def ttlm(ctrl, presence=None, switch=None, duration=None, maps=()):
+    body = bytes([109, ctrl])
+    if presence is not None:
+        body += bytes([presence])
+    if switch is not None:
+        body += switch.to_bytes(2, "little")
+    if duration is not None:
+        body += duration.to_bytes(3, "little")
+    for m in maps:
+        body += m.to_bytes(2, "little")
+    return ie(255, body)
+
+
+def test_ttlm_in_effect(differ):
+    # Bidirectional, all eight TIDs on links 0 and 1 for 600000 TU
+    off = ttlm(0x12, 0xFF, None, 600000, [0b011] * 8)
+    assert diff(differ, SSID, SSID + off) == \
+        [("TID-to-link mapping", "-", "links 0, 1")]
+    assert diff(differ, SSID + off, SSID) == \
+        [("TID-to-link mapping", "links 0, 1", "-")]
+
+
+def test_ttlm_to_come_is_no_change(differ):
+    # Announced with a switch time: not in effect yet
+    soon = ttlm(0x1A, 0xFF, 1234, 600000, [0b011] * 8)
+    assert diff(differ, SSID, SSID + soon) == []
 
 
 def test_mobility_domain(differ):

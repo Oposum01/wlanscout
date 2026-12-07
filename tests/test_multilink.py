@@ -194,8 +194,14 @@ def test_wifi7_security_gaps(opened):
             "ovr": None}
 
     notes = ap_notes(opened, base)
-    assert any(n.startswith("#c8a050 Wi-Fi 7 without SAE-EXT-KEY, GCMP-256, "
-                            "beacon protection") for n in notes)
+    assert any(n.startswith("#c8a050 Wi-Fi 7 without SAE-EXT-KEY, GCMP-256 "
+                            "and beacon protection: ") for n in notes)
+
+    # GCMP-256 only in the RSNE Override: named as there, not missing
+    notes = ap_notes(opened, dict(base, ovr={"akm": "SAE", "pmf": 2, "h2e": 1,
+                                             "pair": "GCMP-256, CCMP-128"}))
+    assert any(n.startswith("#c8a050 Wi-Fi 7 without SAE-EXT-KEY and beacon "
+                            "protection (GCMP-256 is there): ") for n in notes)
 
     # All of it in the RSNE Override, with beacon protection: none
     full = dict(base, bprot=1, ovr={"akm": "SAE-EXT-KEY", "pair":
@@ -352,3 +358,10 @@ def test_bands_name_80_plus_80(opened):
 def test_width_column_80_plus_80(opened):
     assert opened.js("clientCellText({width: 160, w8080: 1}, 'width')") == "160/80+80"
     assert opened.js("clientCellText({width: 160}, 'width')") == "160 MHz"
+
+
+def test_all_in_one_is_a_printer(opened):
+    # WSC primary device type 3/5 (printer, scanner, fax and copier):
+    # "Printer", as an AP with HP's element shows, station or AP
+    assert opened.js("() => deviceTypeText({pdt: [3, 5]})") == "printer"
+    assert opened.js("() => deviceTypeText({pdt: [3, 2]})") == "scanner"

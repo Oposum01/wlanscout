@@ -21,10 +21,14 @@ elements), SECURITY (with the RSN selection: whether the station took
 the AP's RSNE or one of its RSNE Overrides),
 ROAMING (11k, 11v, 11r with the mobility domain asked for, Fine Timing
 Measurement), MULTI-LINK, TRAFFIC (frames each way, probe
-and association requests, probed SSIDs, roaming history, last peer),
+and association requests, probed SSIDs, the Short SSID list of a 6 GHz
+scan (the CRC-32 of each SSID it asks for, named when a BSS in the table
+has that SSID, `any` for the wildcard), roaming history, last peer),
 ASSOCIATION (the last result, the SSID joined, the BSS Max Idle Period
 the station asked for and the AP granted: how long it may stay silent
-before it has to send a keep-alive), CAPTURE and NOTES. RADIO has an
+before it has to send a keep-alive), CAPTURE (the frames in the
+buffer, with a *[pcap]* link to them once the tooltip is kept open)
+and NOTES. RADIO has an
 AWDL line when an AWDL sender named the station as its own address. A roam by
 Fast BSS Transition (802.11r: a reassociation request whose FT element
 carries a MIC) is marked as such in the BSS changes and counted under
@@ -35,8 +39,11 @@ Sections without content are left out.
 symbols as in the network table: a pink `?` per element this sensor does
 not decode (an unknown element in a probe or association request), an
 amber `!` for something odd: the AP rejected the last association (with
-the status code's meaning), or a station probing 20 times a minute or
-more without associating anywhere the sensor can see. Sorting by the
+the status code's meaning), a station probing 20 times a minute or
+more without associating anywhere the sensor can see, or one going back
+and forth between the same two BSSIDs (4 changes or more in the last
+hour, each to the other one: band steering that does not settle, or two
+APs it cannot decide between). Sorting by the
 column puts amber above any number of pink; the filter finds the note
 texts as well (`unknown element`, `rejected`).
 
@@ -45,7 +52,9 @@ every word has to match somewhere in what table and tooltip say about a
 station — address, vendor, AP, probed SSIDs, capabilities, security,
 the guessed maker and chip (`apple`, `broadcom chip`), its vendor and
 unknown elements. Graph, both live tables and the association history
-follow it. The **?** beside it lists the terms it adds itself:
+follow it. A station's tooltip marks the words in yellow where they
+are in its text, as for BSSIDs. The **?** beside it lists the terms it
+adds itself:
 
 | Term | Finds |
 |------|-------|
@@ -254,6 +263,32 @@ addresses, so the tooltip of the main entry lists them under
 **Links**, and the further entries are marked `MLO link` in the
 Features column, with a pointer to the entry that holds the
 capabilities.
+
+A station with random link addresses still names its MLD address in
+every authentication and association request, in the clear. When that
+MLD address is a real one (not locally administered), an amber note
+says so: the randomisation hides nothing. The Vendor column then takes
+the maker from the MLD address, marked *(MLD)*. Each new association
+brings new random link addresses, so the same device shows up as one
+entry per association; the MLD address ties them together, and each
+lists the others under **Same device**. Some, Intel cards for
+instance, even send their probe requests under the MLD address. That
+entry is marked `MLD address` in the Features column, its tooltip
+names every link address it associated under, and the station filter
+finds all of them by any of the addresses.
+
+From the association itself the tooltip adds:
+
+- **SAE** in SECURITY, from the station's SAE commit (the first
+  authentication frame): the group, 19 for P-256 say, and whether the
+  password element is derived by hash-to-element or by the old looping
+  that leaks timing. Without the commit, hash-to-element alone from
+  the RSNXE.
+- **Tx power** in RADIO, from the Power Capability element: the least
+  and most it can send, in dBm.
+- **6 GHz AP** in RADIO, from the Non-AP STA Regulatory Connectivity
+  element of a 6 GHz client: whether it is in reach of an indoor or a
+  standard power AP, which decides at what power it may send there.
 
 The element usually continues in Fragment elements, which the sensor
 puts back together before reading the profiles; they do not go into

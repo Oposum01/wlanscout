@@ -89,6 +89,19 @@ bell](#configuration-changes-and-the-bell).
 
 *Radio and PHY*
 
+- a 6 GHz BSS not as announced: once a multi-link probe or
+  association response describes it in full, its channel, width,
+  SSID and short SSID are checked against the RNR of every AP that
+  announces it. A primary channel other than the RNR's, an operating
+  class wider than the BSS (its EHT width where there is EHT; 135,
+  80+80, counts as 160; a narrower class is allowed, 802.11be-2024
+  11.49), a short SSID that is not the CRC-32 of its SSID, or
+  a Same SSID flag that does not fit the announcing AP's SSID each
+  give a note: stations that scan 6 GHz by the RNR look on the wrong
+  channel, expect the wrong width or pass the BSS by
+- a 320 MHz 6 GHz BSS announced with operating class 137: allowed,
+  but 802.11be-2024 (11.49, NOTE 2) recommends one of 131–134,
+  which stations of earlier revisions know; a blue note
 - BSS colour collision: another device's BSS on the same channel uses
   the same colour (BSSs of one device and colour 0 do not count), see
   [BSS colour](wifi-views.md#bss-colour); `collision` in the filter, the bell has a
@@ -106,7 +119,6 @@ bell](#configuration-changes-and-the-bell).
 - a 2.4 GHz channel in neither 1, 6, 11 nor 1, 5, 9, 13 (2, 3, 4, 7,
   8, 10, 12): it overlaps the networks on both sides, which cannot
   share the airtime with it
-- Multiple BSSID element
 - beacon interval other than 100 TU (time units of 1.024 ms, so about
   102 ms)
 - no Country element
@@ -119,7 +131,7 @@ bell](#configuration-changes-and-the-bell).
   interval. A late beacon makes the next one early, but hardly ever that
   early; many such gaps mean a second sender under the BSSID, a cloned
   address or software sending beacons of its own beside the AP (an ESP32
-  using `esp_wifi_80211_tx()` beside its SoftAP). LOAD then shows the
+  using `esp_wifi_80211_tx()` beside its SoftAP). AIRTIME in the details then shows the
   gaps and the shortest, the filter finds them with `fastbeacons` - Tx
   power envelope below 18 dBm EIRP (the power radiated) at 20 MHz: it
   binds the clients, and usually the AP runs at reduced power as well;
@@ -163,6 +175,12 @@ bell](#configuration-changes-and-the-bell).
   works within one domain only, so a station roaming between them logs
   in anew (see [Roaming](wifi-views.md#roaming-11k-and-11v))
 
+- WMM parameters off the standard: an AIFSN below 2, which a client
+  may not use, or best effort or background contending as hard as
+  voice (AIFSN and CWmin no higher). The values are the clients', for
+  their uplink; since all stations on a channel share the medium they
+  take airtime from the neighbours too. AIRTIME lists them as *WMM*
+
 ### Blue — state of the air
 
 - position or address given in FTM frames, see
@@ -177,7 +195,7 @@ bell](#configuration-changes-and-the-bell).
 - a wireless camera kit (an AltoBeam chip, a Xiongmai recorder; its
   element under the unregistered OUI 30:FF:83): a camera's link to
   its recorder, "signal 63", or the recorder's model and whether it
-  takes new cameras; the RADIO section has it as *Camera kit*, the
+  takes new cameras; DEVICE has it as *Camera kit*, the
   filter finds them with `camera`
 - Channel Switch Announcement, with target channel and beacons
   remaining, the width after it (Wide Bandwidth Channel Switch, alone or
@@ -189,6 +207,15 @@ bell](#configuration-changes-and-the-bell).
   AP sends it only in the last few beacons before it moves, so it is
   easy to miss
 - DFS channel under ETSI rules
+- a multi-link AP that switches links off by an advertised
+  TID-to-link mapping (ext 109), in effect with the time left or
+  announced with the time to the switch and its duration: its clients
+  get no traffic there. Meant for saving power, maintenance or taking
+  load off a link; the 6 GHz list marks such a link *off (TTLM)*
+- HT protection on (HT Operation): non-HT mixed, a client without HT
+  (11a/b/g) is associated, or non-member, legacy devices on the
+  channel outside the BSS. Frames go behind RTS/CTS or CTS-to-self,
+  which costs airtime; CAPABILITIES has the mode as *HT protection*
 - BSS colour 0 (no colour), see [BSS colour](wifi-views.md#bss-colour)
 - BSS colour switched more than once: another BSS on the channel keeps picking the same colour
 - AP restarted in the last hour (beacon timestamp went back)
@@ -255,6 +282,13 @@ should stay as it is while the BSS runs:
 - MBO's *association disallowed*, OWE transition and its partner,
   Hotspot 2.0, Interworking with its network type
 - WMM admission control, 40 MHz Intolerant
+- the 6 GHz links of the MLD in the RNR: a new BSS Parameters Change
+  Count (*6 GHz link parameters*, *link 2: 3 → 4*), which the AP raises
+  on every critical update of that link, and links marked disabled.
+  The sensor does not hear 6 GHz; what changed, a new Discovery tells
+- the advertised TID-to-link mapping in effect: the links the AP MLD
+  keeps its traffic on (*TID-to-link mapping - → links 0, 1*); one
+  announced for later counts once it is in effect
 - a mesh point's gate, peering and authentication settings
 
 Load, stations, signal, buffered traffic and the clock are not: they

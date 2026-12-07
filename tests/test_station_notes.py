@@ -128,3 +128,42 @@ def test_history_has_the_column(app):
         .map(c => c.textContent)""")
 
     assert cells[-2] == "?"
+
+
+def tip_text(app, mac):
+    return app.js("""mac => {
+        const d = document.createElement('div');
+        d.innerHTML = clientTooltip(stations.find(c => c.mac === mac));
+        return d.innerText;
+    }""", mac)
+
+
+PINGPONG = [{"ago": 3000 - 400 * i,
+             "bssid": "7E:F5:1A:60:6F:F0" if i % 2 == 0
+             else "7E:F5:1A:60:6F:F4", "ok": 0} for i in range(6)]
+
+
+def test_ping_pong_between_two_bssids(app):
+    with_station_changes(app, {"roamlog": PINGPONG, "roams": 6})
+    notes = app.js("() => stationNotes(stations.find("
+                   "c => c.mac === '02:00:00:00:01:01')).map(n => n[1])"
+                   ".join('|')")
+    assert "Back and forth: 6 changes in the last hour between " \
+           "7E:F5:1A:60:6F:F0" in notes
+    assert "both of the same AP" in notes
+
+
+def test_no_ping_pong_when_spread_out_or_three_aps(app):
+    old = [dict(r, ago=r["ago"] + 4000) for r in PINGPONG]
+    three = PINGPONG[:3] + [dict(PINGPONG[3], bssid="02:00:00:00:00:99")]
+    for log in (old, three, PINGPONG[:3]):
+        with_station_changes(app, {"roamlog": log})
+        assert app.js("() => pingPongText(stations.find("
+                      "c => c.mac === '02:00:00:00:01:01'))") == ""
+
+
+def test_short_ssid_list_resolved(app):
+    with_station_changes(app, {"shortssids": [
+        [1937076784, "LX7300"], [3163509250, ""], [0, ""]]})
+    text = tip_text(app, "02:00:00:00:01:01")
+    assert "LX7300, unknown (0xBC8F5202), any (wildcard)" in text

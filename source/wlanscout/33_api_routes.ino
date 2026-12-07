@@ -48,7 +48,8 @@ const ApiRoute apiRoutes[] = {
     { "/api/changes",       sendChangesJSON },
     { "/api/cfgmute",       handleCfgMute },
     { "/api/watch",         handleWatch },
-    { "/api/snapshot",      handleSnapshot }
+    { "/api/snapshot",      handleSnapshot },
+    { "/api/mlprobe",       handleMlProbe }
 };
 
 void runRoute(const struct ApiRoute &route)

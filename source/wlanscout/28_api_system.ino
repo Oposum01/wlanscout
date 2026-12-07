@@ -77,6 +77,10 @@ void handleFlush()
             for (int i = 0; i < MAX_SIXG_BSS; i++)
                 sixGhz[i].valid = false;
 
+        if (sixNets != nullptr)
+            for (int i = 0; i < MAX_SIXG_BSS; i++)
+                sixNets[i].valid = false;
+
         for (int i = 0; i < IBSS_MEMBERS; i++)
             ibssMembers[i].valid = false;
 

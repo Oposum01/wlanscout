@@ -143,10 +143,12 @@ def test_a_quiet_shown_member_is_replaced(shown):
 
 def test_tsf_and_changes_not_watched_for_an_ibss():
     src = sketch_text()
-    beacon = src[src.index("void parseBeacon("):]
+    # The definition, not the declaration in 10_clients.ino
+    beacon = src[src.index("struct WiFiNetwork *into)\n{"):]
     beacon = beacon[:beacon.index("\n}\n")]
 
-    assert "if (!(capability & 0x0002))\n            tsfWatch(n, tsf);" in beacon
+    assert "if (!(capability & 0x0002) && into == nullptr)\n" \
+           "            tsfWatch(n, tsf);" in beacon
     assert "!isNanCluster(n.bssid) &&\n        !n.ibss)" in beacon
 
     # The others return before the row's fields are written

@@ -19,7 +19,8 @@ const char *const cfgFieldNames[] = {
     "admission control", "40 MHz intolerant", "mesh gate",
     "accepting peerings", "mesh authentication", "mobility domain",
     "FT over the DS", "punctured", "link removal", "broadcast TWT",
-    "TWT required"
+    "TWT required", "6 GHz link parameters", "6 GHz link disabled",
+    "TID-to-link mapping"
 };
 
 bool cfgIsMuted(const uint8_t *bssid)
@@ -326,6 +327,7 @@ void cfgExtrasOf(const uint8_t *ies, int ieLength, CfgSnap &c)
         {
             uint8_t count   = ((p[pos] >> 4) & 0x0F) + 1;
             uint8_t infoLen = p[pos + 1];
+            bool    six     = p[pos + 2] >= 131 && p[pos + 2] <= 137;
 
             pos += 4;
 
@@ -334,8 +336,25 @@ void cfgExtrasOf(const uint8_t *ies, int ieLength, CfgSnap &c)
 
             for (uint8_t i = 0; i < count && pos + infoLen <= len; i++)
             {
+                // MLD Parameters: MLD ID, then link ID (4 bits), BSS
+                // Parameters Change Count (8), All Updates Included,
+                // Disabled Link
                 if (infoLen >= 16 && p[pos + 13] == 0)
-                    c.mloLinks |= 1 << (p[pos + 14] & 0x0F);
+                {
+                    uint8_t link = p[pos + 14] & 0x0F;
+
+                    c.mloLinks |= 1 << link;
+
+                    if (six)
+                    {
+                        c.sixLinks     |= 1 << link;
+                        c.sixBpcc[link] = (p[pos + 14] >> 4) |
+                                          ((p[pos + 15] & 0x0F) << 4);
+
+                        if (p[pos + 15] & 0x20)
+                            c.sixDisabled |= 1 << link;
+                    }
+                }
 
                 pos += infoLen;
             }
@@ -393,6 +412,19 @@ void cfgExtrasOf(const uint8_t *ies, int ieLength, CfgSnap &c)
     // HE Operation Parameters, bit 3: stations have to use TWT
     p = findExtendedIE(ies, ieLength, 36, len);
     c.twtRequired = p != nullptr && len >= 3 && (p[0] & 0x08);
+
+    // The advertised TID-to-link mapping in effect, without times
+    {
+        TtlmInfo t[2];
+        uint8_t  k = ttlmOf(ies, ieLength, 0, t, 2);
+
+        for (uint8_t i = 0; i < k; i++)
+            if (!(t[i].ctrl & 0x0C))
+            {
+                c.ttlm      = true;
+                c.ttlmLinks = t[i].links;
+            }
+    }
 
     // Links announced for removal, without the countdown
     {
@@ -834,12 +866,87 @@ void cfgDiff(WiFiNetwork &n, const CfgSnap &a, const CfgSnap &b,
         cfgRecord(n, CFG_ML_REMOVE, x, y);
     }
 
+    // TID-to-link mapping in effect: the links the TIDs stay on
+    if (a.ttlm != b.ttlm || a.ttlmLinks != b.ttlmLinks)
+    {
+        auto links = [](char *out, size_t size, bool on, uint16_t m)
+        {
+            if (!on)
+            {
+                strlcpy(out, "-", size);
+                return;
+            }
+
+            strlcpy(out, "links ", size);
+
+            for (int i = 0; i < 16; i++)
+                if (m & (1 << i))
+                {
+                    char id[6];
+
+                    snprintf(id, sizeof(id), "%s%d",
+                             out[6] ? ", " : "", i);
+                    strlcat(out, id, size);
+                }
+
+            if (!out[6])
+                strlcpy(out, "none", size);
+        };
+
+        links(x, sizeof(x), a.ttlm, a.ttlmLinks);
+        links(y, sizeof(y), b.ttlm, b.ttlmLinks);
+        cfgRecord(n, CFG_TTLM, x, y);
+    }
+
     // Subchannels left out, by their channel numbers
     if (a.punctured != b.punctured)
     {
         puncturedText(x, sizeof(x), a.ehtWidth, a.ehtCenter, a.punctured);
         puncturedText(y, sizeof(y), b.ehtWidth, b.ehtCenter, b.punctured);
         cfgRecord(n, CFG_PUNCT, x, y);
+    }
+
+    /*
+     * A 6 GHz link of the MLD changed a critical parameter: its
+     * count in the RNR moved. What changed only that link's own
+     * beacons say, or a new multi-link response (Discovery).
+     */
+    for (int i = 0; i < 16; i++)
+        if ((a.sixLinks & b.sixLinks & (1 << i)) &&
+            a.sixBpcc[i] != b.sixBpcc[i])
+        {
+            snprintf(x, sizeof(x), "link %d: %u", i, a.sixBpcc[i]);
+            snprintf(y, sizeof(y), "link %d: %u", i, b.sixBpcc[i]);
+            cfgRecord(n, CFG_SIX_PARAMS, x, y);
+        }
+
+    // 6 GHz links marked disabled, of those in both
+    {
+        uint16_t both = a.sixLinks & b.sixLinks;
+
+        if ((a.sixDisabled & both) != (b.sixDisabled & both))
+        {
+            auto ids = [](char *out, size_t size, uint16_t m)
+            {
+                out[0] = 0;
+
+                for (int i = 0; i < 16; i++)
+                    if (m & (1 << i))
+                    {
+                        char id[6];
+
+                        snprintf(id, sizeof(id), "%s%d", out[0] ? ", " : "", i);
+                        strlcat(out, id, size);
+                    }
+
+                if (!out[0])
+                    strlcpy(out, "-", size);
+            };
+
+            ids(x, sizeof(x), a.sixDisabled & both);
+            ids(y, sizeof(y), b.sixDisabled & both);
+            cfgRecord(n, CFG_SIX_DISABLED, x, y);
+        }
     }
 
     // 802.11r detail only while it stays on, its switch is above
@@ -1489,8 +1596,16 @@ bool vhtWidthOf(const uint8_t *vht, uint16_t &bandwidth, uint8_t &centre,
     return false;
 }
 
+/*
+ * into: a 6 GHz BSS the sensor cannot hear, described in full in a
+ * Multi-Link probe or association response (see sixParsePending()):
+ * parsed into that entry instead of the network table, without what
+ * only a frame on the air means (live watch, clocks, the 6 GHz list,
+ * names learned for others).
+ */
 void parseBeacon(const uint8_t *frame, uint16_t length,
-                 int8_t rssi, uint8_t channelHint)
+                 int8_t rssi, uint8_t channelHint,
+                 struct WiFiNetwork *into)
 {
     if (length < 37)
         return;
@@ -1671,7 +1786,8 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         channelUtil = (int16_t)((load[2] * 100) / 255);
     }
 
-    watchFrame(bssid, rssi, stations, channelUtil);
+    if (into == nullptr)
+        watchFrame(bssid, rssi, stations, channelUtil);
 
     // --------------------------------------------------------
     // HT Operation (ID 61)
@@ -1809,6 +1925,8 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
     memset(basicRates, 0, sizeof(basicRates));
 
+    bool h2eOnly = false;
+
     for (int pass = 0; pass < 2; pass++)
     {
         int rateLen = 0;
@@ -1827,6 +1945,10 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
              * 122 to 127 are BSS membership selectors (EHT,
              * HE, SAE hash-to-element, VHT, HT), not rates.
              */
+            // 123: only SAE hash-to-element is accepted
+            if (rates[i] == (0x80 | 123))
+                h2eOnly = true;
+
             if ((rates[i] & 0x80) && r < 122)
             {
                 if (basicRate == 0 || r < basicRate)
@@ -2065,7 +2187,8 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
             memcpy(oweBssid, owe, 6);
             memcpy(oweSSID, &owe[7], ssidLen);
 
-            resolveOweSSID(oweBssid, oweSSID);
+            if (into == nullptr)
+                resolveOweSSID(oweBssid, oweSSID);
         }
     }
 
@@ -2159,7 +2282,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
     int existing = -1;
 
-    for (int i = 0; i < MAX_NETWORKS; i++)
+    for (int i = 0; into == nullptr && i < MAX_NETWORKS; i++)
     {
         if (!networks[i].valid)
             continue;
@@ -2171,9 +2294,9 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         }
     }
 
-    bool isNew = false;
+    bool isNew = into != nullptr && !into->valid;
 
-    if (existing < 0)
+    if (existing < 0 && into == nullptr)
     {
         for (int i = 0; i < MAX_NETWORKS; i++)
         {
@@ -2186,7 +2309,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         }
     }
 
-    if (existing < 0)
+    if (existing < 0 && into == nullptr)
     {
         uint32_t oldest      = UINT32_MAX;
         int      oldestIndex = 0;
@@ -2204,7 +2327,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         isNew    = true;
     }
 
-    WiFiNetwork &n = networks[existing];
+    WiFiNetwork &n = into != nullptr ? *into : networks[existing];
 
     if (isNew)
     {
@@ -2217,6 +2340,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         n.bssColor    = -1;
         n.colorNext   = -1;
         n.acmMask     = -1;
+        n.htProt      = 255;
         n.wfdInfo     = -1;
         n.oceCtrl     = -1;
         n.omn         = -1;
@@ -2230,7 +2354,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
      * and another configuration (ibssShows()). Kept alive by them
      * all the same.
      */
-    if ((capability & 0x0002) &&
+    if ((capability & 0x0002) && into == nullptr &&
         !ibssShows(n, isNew, bssid, &frame[10], channel, rssi, millis()))
     {
         n.lastSeen = millis();
@@ -2257,8 +2381,26 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
         const uint8_t *rnr = findIE(ies, ieLength, 201, rnrLen);
 
-        if (rnr != nullptr && rnrLen >= 4)
+        if (rnr != nullptr && rnrLen >= 4 && into == nullptr)
+        {
             parseRNR(rnr, rnrLen, n.bssid, n.ssid, n.channel);
+            ntxRnrCheck(rnr, rnrLen, n.bssid);
+        }
+
+        // A probe response to a Multi-Link probe request describes
+        // the other links in full, a 6 GHz one included
+        if (((frame[0] >> 4) & 0x0F) == 5 && into == nullptr)
+            sixFromMultiLink(ies, ieLength, n.bssid, 5,
+                             &frame[24], rssi);
+
+        // An AP MLD's beacon, for what an association response
+        // leaves to inheritance
+        int mlLen = 0;
+
+        if (((frame[0] >> 4) & 0x0F) == 8 && into == nullptr &&
+            rnr != nullptr &&
+            findExtendedIE(ies, ieLength, 107, mlLen) != nullptr)
+            cacheMlBeacon(n.bssid, &frame[24], ies, ieLength);
     }
     n.meshPeerings   = meshPeerings;
     n.meshGate       = meshGate;
@@ -2268,6 +2410,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
     n.meshMetric     = meshMetric;
     n.meshAuth       = meshAuth;
 
+    n.h2eOnly        = h2eOnly;
     n.channel        = channel;
     n.bandwidth      = bandwidth;
     n.centerChannel  = centerChannel;
@@ -2338,7 +2481,8 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
             int64_t prev = n.apClockOffsetUs;
 
             n.apClockOffsetUs = offset;
-            noteApClock(n.bssid, offset, prev);
+            if (into == nullptr)
+                noteApClock(n.bssid, offset, prev);
         }
     }
 
@@ -2395,8 +2539,13 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         }
 
         // An IBSS's members keep a clock each, as they started
-        if (!(capability & 0x0002))
+        if (!(capability & 0x0002) && into == nullptr)
             tsfWatch(n, tsf);
+
+        // Advertised TID-to-link mapping, its switch time against
+        // this frame's clock
+        n.ttlmCount = ttlmOf(ies, ieLength, tsf, n.ttlm, 2);
+        n.ttlmAt    = millis();
     }
 
     collectUnknownElements(ies, ieLength, n.unknownIes,
@@ -2430,6 +2579,8 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
     n.wpsState       = wpsState;
     n.preAuth        = detail.preAuth;
+    n.extKeyId       = detail.extKeyId;
+    n.ocvc           = detail.ocvc;
     n.badSuiteIn     = rsn.badSeen ? 1 : (wpa.badSeen ? 2 : 0);
     n.badSuite       = rsn.badSeen ? rsn.badSuite : wpa.badSuite;
     n.wpaNoAkm       = wpa.present && !wpaOffered;
@@ -2512,6 +2663,10 @@ void parseAssocResponse(const uint8_t *frame, uint16_t length)
     const uint8_t *bssid = &frame[16];
 
     uint16_t status = frame[26] | (frame[27] << 8);
+
+    // The links granted, a 6 GHz one in full
+    if (status == 0 && length > 30)
+        sixFromMultiLink(&frame[30], length - 30, bssid, 1, nullptr, 0);
 
     for (int i = 0; i < MAX_CLIENTS; i++)
     {

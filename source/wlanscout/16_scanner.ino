@@ -132,6 +132,10 @@ void scannerLoop()
 
     uint32_t now = millis();
 
+    // A multi-link probe request to send, or its answer to wait for
+    if (mlProbeStep(now))
+        return;
+
     if (now - lastChannelSwitch < CHANNEL_DWELL_MS)
         return;
 

@@ -23,8 +23,9 @@ and control characters are left out.
 | `GET /api/changes` | the configuration changes of all BSSs, the last 64 since the start, newest first: `boot`, `seq` (the newest, also in `/api/status` as `cfgseq` with `boot`), `ver` (moves with every entry added or updated, in `/api/status` as `cfgver`), `changes` as `[number, seconds ago, BSSID, SSID, what, from, to]` |
 | `GET /api/watch?bssid=…&since=N` | the graphs of one BSS: [/api/watch](#apiwatch) |
 | `GET /api/cfgmute?bssid=…&on=1` | keep a BSS's configuration changes out of the bell, `on=0` lets them in again; stored, up to 16 BSSs, listed in `/api/changes` as `muted` and marked `cfgmute` in `/api/networks` |
+| `GET /api/mlprobe?bssid=…` | Discovery: one Multi-Link probe request to this AP on 2.4 or 5 GHz, from a random address, so that its answer describes the MLD's other links (6 GHz) in full; queued for the scanner, `{"ok":1,"queued":1}`; 404 for a BSSID not in the table, 409 without a Multi-Link element, while one is under way or outside Wi-Fi mode. Not passive, see [6 GHz](sweep.md#6-ghz). For tests `&wild=1` sends a wildcard SSID, `&bcast=1` to the broadcast address, `&noml=1` leaves the Multi-Link element out, `&ms8=1` adds the vendor element 00:50:F2 type 8, `&mldid=N` the AP MLD ID (0 if not given; the page passes the one the AP's RNR gives the link), `-1` leaves it out, `&link=N` adds a per-STA profile asking for link N in full; `&to=MAC` sends it to another address on that row's channel (the page uses it for the address an AP's RNR gives a nontransmitted BSSID, `ntxrnr`) |
 | `GET /api/networks` | BSSIDs with full details, plus the 6 GHz list; the further fields under [Fields of /api/networks](#fields-of-apinetworks) |
-| `GET /api/clients` | stations with capabilities and roaming history |
+| `GET /api/clients` | stations with capabilities and roaming history; `shortssids` `[[CRC-32, SSID or ""], …]` the Short SSID List of its last probe request with one, each named by the BSS in the table with that SSID (0 is the wildcard) |
 | `GET /api/assochistory` | stations that were seen associating, kept permanently |
 | `GET /api/assocclear` | empty that association history |
 | `GET /api/flush?what=networks\|stations` | empty the network table (with the 6 GHz list) or the station table (with the names learned from stations), the Flush buttons; 400 for anything else |
@@ -108,12 +109,24 @@ has the same key.
 - `uover` seconds the utilisation has been at 40 % or more, through 70 % without starting anew; dips below under 30 s do not end it; only while it is at 40 % or more
 - `mband` `[band ID, operating class, channel, BSSID, beacon interval TU]` from the Multi-band element (158): the same AP on another band for Fast Session Transfer; band 5 is 60 GHz (802.11ad), which wins over others
 - `center2` the second segment's centre channel of an 80+80 MHz BSS
-- `eht` `[width MHz, centre channel, bitmap of the 20 MHz subchannels left out, lowest first]` from the EHT Operation element
+- `eht` `[width MHz, centre channel, bitmap of the 20 MHz subchannels left out, lowest first]` from the EHT Operation element; the page takes this width and centre where it is wider than `bandwidth` (Wi-Fi 7 stations get more than the others)
+- in `sixghz`, `vendor` by the BSSID's OUI; `net`: the same BSS as an object of `networks`, parsed like a beacon from the Multi-Link probe response (profile plus inherited elements); never heard, so its `rssi` is the reporter's. `prof` adds `ctrl` (the HE 6 GHz Operation control octet: width, bit 2 duplicate beacon, bits 3-5 regulatory AP type) and `minrate` (Mbit/s)
+- `h2eonly` 1 when the BSS membership selector 123 (SAE hash-to-element only) is in the rates
+- stations: `vendormld` 1 when `vendor` comes from the MLD address behind a random link address; `pwr` `[least, most]` dBm from Power Capability; `h2e` 1 for SAE hash-to-element in the RSNXE; `regconn` the Non-AP STA Regulatory Connectivity bits (0/1 indoor AP valid/connected, 2/3 standard power AP); `sae` `[group, status]` from the station's SAE commit, status 126 hash-to-element, 127 SAE-PK
+- in `sixghz`, `prof` `{age, from (5 probe response, 1 association response), via, link, bi, sta, util (-1 without BSS Load), primary, width, centre, punct, cc, tpe}`: what the complete per-STA profile of that 6 GHz link said in the Multi-Link element of a response sent on 2.4 or 5 GHz by an AP of the same MLD
 - `ehtcap` `[EHT MAC capabilities, first EHT PHY octet, 4096-QAM 0/1]` (stations too)
 - `mlrm` `[bit per link ID announced for removal, beacons left]` from the Reconfiguration Multi-Link element
 - `twt` TWT support from HE Capabilities, 1 requester, 2 responder, 4 broadcast (stations too)
 - `hecap` HE Capabilities detail, 1 1024-QAM, 2 UL MU-MIMO, 4 MU beamformer, 8 SU beamformer, 16 DCM (stations too)
 - `heop` HE Operation, 1 TWT required, 2 co-hosted BSS
+- `htprot` octet 2 of the HT Operation information: bits 0-1 the HT Protection mode (0 none, 1 non-member, 2 20 MHz, 3 non-HT mixed), bit 2 non-greenfield STAs present, bit 4 OBSS non-HT STAs present
+- `wmm` the WMM Parameter element: QoS Info (bit 7 U-APSD), then four AC records of ACI/AIFSN, ECWmin/ECWmax and the TXOP limit (two octets, 32 µs), as sent
+- `ttlm` `[[control, links, split, ms to the switch, ms of duration], …]` the advertised TID-To-Link Mapping elements (ext 109), up to two: control bits 0-1 direction, bit 2 default mapping; `links` a bit per link ID any TID is on, `split` 1 when the TIDs differ; the switch -1 for a mapping in effect, the duration -1 when open, else what is left (in full for one to come)
+- `sr` the Spatial Reuse Parameter Set (ext 39) as sent: SR Control, then the non-SRG OBSS PD max offset and the SRG information as far as present
+- `ntx` `[transmitted BSSID, index]` for a nontransmitted BSSID of a Multiple BSSID set: no beacons of its own, unfolded from its profile in the transmitted BSSID's beacons and probe responses (its elements, the rest inherited but the RNR); `ntxrnr` `[address, AP]` when the RNR of another link of its AP MLD names it by another address than its index gives, and which AP's RNR says so
+- `mlprobe` `{bssid, ago, answered}` beside `networks`: the sensor's last multi-link probe request, seconds ago, 1 when a probe response came back to its address (with or without the link asked about)
+- `ocvc`, `extkey` 1 for the RSN Capabilities OCVC (Operating Channel Validation) and Extended Key ID, left out without
+- in `sixghz`, each of `reps` ends in the MLD Parameters of that RNR entry, `MLD ID, link ID, BSS Parameters Change Count, disabled`, or in `-1` when the entry has none; `prof.stale` 1 once the change count moved after the response that described the link
 - `w8080` 1 for a station that offers 80+80 beside 160 MHz (`/api/clients`)
 - `csamode`, `csaw` `[width MHz, centre, second centre]` `csacc` and `csatime` with a channel switch announced (`csach`, `csacnt`): its mode (1 stations stop sending), the width after it from the Wide Bandwidth Channel Switch (194, also inside the Channel Switch Wrapper 196), a new country and the Max Channel Switch Time (ext 52) in TU
 - `vhtcap` VHT Capabilities detail in 5 GHz, 1 MU beamformer, 2 MU beamformee, 4 SU beamformer, 8 SU beamformee, 16 256-QAM, 32 read (stations too)
@@ -317,7 +330,7 @@ Structure:
 ```json
 {
   "schema": 1,
-  "sensor": { "id": "…", "name": "hall-north", "ip": "…", "fw": "3.2.1",
+  "sensor": { "id": "…", "name": "hall-north", "ip": "…", "fw": "3.3.0",
               "uptime": 8421, "time": 1790000000, "clock": 2, "mode": 0 },
   "scan":    { "selected": 33, "plan": 11, "fast": 1, "dwell": 120,
                "sweeps": 4213, "channels": [1, 5, 9, …] },

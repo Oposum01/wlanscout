@@ -39,6 +39,7 @@ NETWORK = {
     "collision": {"color": [77, 0], "channel": 6, "bssid": "0A:77:00:00:00:01"},
     "broadcom chip": {"voui": [["001018", 2, "Broadcom"]]},
     "ma-m": {"bssid": "F8:2B:E6:20:4A:2A", "vblk": 28},
+    "mbssid": {"ntx": ["02:00:00:00:00:02", 1]},
 }
 
 STATION = {

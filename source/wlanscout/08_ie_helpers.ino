@@ -237,6 +237,11 @@ struct RsnInfo
      */
     bool preAuth;
 
+    // RSN Capabilities bit 13 Extended Key ID for individually
+    // addressed frames, bit 14 OCVC (Operating Channel Validation)
+    bool extKeyId;
+    bool ocvc;
+
     char group[18];
     char pairwise[36];
     char mgmt[18];
@@ -351,6 +356,8 @@ void parseOsen(const uint8_t *p, int len, struct RsnInfo &info)
     info.preAuth     = (caps & 0x0001) != 0;
     info.mfpRequired = (caps & 0x0040) != 0;
     info.mfpCapable  = (caps & 0x0080) != 0;
+    info.extKeyId    = (caps & 0x2000) != 0;
+    info.ocvc        = (caps & 0x4000) != 0;
 }
 
 
@@ -504,6 +511,8 @@ void parseSuites(const uint8_t *p, int len, bool wpa1,
     info.preAuth     = (caps & 0x0001) != 0;   // Pre-Auth
     info.mfpRequired = (caps & 0x0040) != 0;   // MFPR
     info.mfpCapable  = (caps & 0x0080) != 0;   // MFPC
+    info.extKeyId    = (caps & 0x2000) != 0;   // Extended Key ID
+    info.ocvc        = (caps & 0x4000) != 0;   // OCVC
 
     if (pos + 2 > len)
         return;

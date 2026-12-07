@@ -169,7 +169,7 @@ def test_every_table_has_a_columns_button(opened):
         .map(b => b.dataset.table)"""))
 
     assert tables >= {"networks", "stations", "history", "ble", "zb",
-                      "sixghz", "catalog", "blehits", "stores", "log",
+                      "six", "catalog", "blehits", "stores", "log",
                       "tasks", "alloc"}
 
 
@@ -207,18 +207,18 @@ def test_a_fixed_head_table_hides_by_position(opened):
 
 
 def test_a_fixed_head_table_keeps_one_column(opened):
-    opened.js("""localStorage.setItem('wlanscout.columns.sixghz',
-                 JSON.stringify([0,1,2,3,4,5,6,7,8]))""")
+    opened.js("""localStorage.setItem('wlanscout.columns.six',
+                 JSON.stringify([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14]))""")
     opened.page.reload()
     opened.page.wait_for_function("() => typeof networks !== 'undefined'")
     # A stored pick hiding all is shown as it is; the panel refuses it
-    opened.js("document.querySelector('.colChooser[data-table=sixghz] .colBtn')"
+    opened.js("document.querySelector('.colChooser[data-table=six] .colBtn')"
               ".click()")
     opened.js("""(() => { const p = document.querySelector(
-        '.colChooser[data-table=sixghz] .colPanel');
+        '.colChooser[data-table=six] .colPanel');
         p.querySelectorAll('input').forEach(i => i.checked = false);
         p.dispatchEvent(new Event('change')); })()""")
-    assert opened.js("localStorage.getItem('wlanscout.columns.sixghz')") is None
+    assert opened.js("localStorage.getItem('wlanscout.columns.six')") is None
 
 
 def head_width(app, label):
