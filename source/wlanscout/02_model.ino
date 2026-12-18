@@ -428,6 +428,13 @@ struct WiFiNetwork : DeviceIds
     uint8_t  centerChannel;
     uint8_t  centerChannel2;     // 80+80: the second segment's, else 0
 
+    // A 5 GHz beacon naming another channel than the one it is heard
+    // on, see channelHeardOn(): the channel announced, 0 none; the
+    // channel heard on and for how many beacons in a row
+    uint8_t  announcedChannel;
+    uint8_t  offChannel;
+    uint8_t  offRuns;
+
     // EHT Operation (ext 106), see ehtOperationOf(): width and centre
     // for Wi-Fi 7 stations, 20 MHz subchannels left out, 0 none
     uint16_t ehtWidth;           // 0 without EHT Operation Information
@@ -793,6 +800,21 @@ struct WiFiNetwork : DeviceIds
     uint32_t firstSeen;
     uint32_t lastSeen;
     uint32_t beacons;
+
+    /*
+     * Absent: not heard for NETWORK_TIMEOUT_MS, out of the table
+     * (valid false), its data kept until a new BSS needs the slot.
+     * Heard again, it carries on. A gap of ABSENCE_MIN_MS or more
+     * is an absence: kept, the last NET_ABSENCES of them, and Seen
+     * (appearedAt) starts again. absentUnscanned: its channel was
+     * out of the sweep when it went, so the gap says nothing.
+     */
+    bool     kept;
+    bool     absentUnscanned;
+    uint32_t appearedAt;        // millis(), heard since without absence
+    uint32_t absOff[NET_ABSENCES];   // millis() last heard before it
+    uint32_t absOn[NET_ABSENCES];    // millis() heard again
+    uint8_t  absCount;          // filled, oldest first
 
     // How much of this AP is currently in the capture buffer
     uint16_t pcapFrames;
@@ -1304,8 +1326,9 @@ struct SixGhzBss
     int8_t   psd;              // 127 = not reported
 
     // The BSS Parameters Change Count last announced for it; moved
-    // since the multi-link response that described it, that
-    // description is out of date (profStale)
+    // since the multi-link response that described it, or the RNR
+    // gives another channel since, that description is out of date
+    // (profStale)
     bool     haveBpcc;
     uint8_t  bpcc;
     bool     profStale;
@@ -1316,6 +1339,8 @@ struct SixGhzBss
     SixReporter reps[SIXG_REPORTERS];
     uint8_t  latest;           // the reps[] slot that reported last
     char     ssid[33];
+    uint32_t firstSeen;        // millis() of the first announcement
+    bool     kept;             // absent: no longer announced, data kept
     uint32_t lastSeen;
     uint32_t reports;
 

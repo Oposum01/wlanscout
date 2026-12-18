@@ -51,7 +51,7 @@ texts as well (`unknown element`, `rejected`).
 every word has to match somewhere in what table and tooltip say about a
 station — address, vendor, AP, probed SSIDs, capabilities, security,
 the guessed maker and chip (`apple`, `broadcom chip`), its vendor and
-unknown elements. Graph, both live tables and the association history
+unknown elements; words in quotes only together (`"sae h2e"`). Graph, both live tables and the association history
 follow it. A station's tooltip marks the words in yellow where they
 are in its text, as for BSSIDs. The **?** beside it lists the terms it
 adds itself:
@@ -248,6 +248,11 @@ send on one while receiving on the other (*non-simultaneous transmit
 and receive*), e.g. `5 + 6 GHz`: the two are too close for its radio,
 so it uses them one at a time. A profile flags them in its NSTR
 Indication Bitmap.
+When no profile flags a pair and the station has no EMLSR, the row
+reads `none, all link pairs STR`: it sends and receives on all its
+links at once. Its MLD capabilities may still say one simultaneous
+link: Linux stations send 0 in that field even when they use every
+link, so the tooltip lists it under MLD only as a detail.
 
 **Max width** stays that of the link the request went out on, the band
 the station is associated on as the sensor hears it; what the other

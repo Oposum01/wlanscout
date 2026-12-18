@@ -109,10 +109,14 @@ network table names the APs that announce each one, with SSID and
 channel: a device usually announces its 6 GHz BSS from its 2.4 and its
 5 GHz BSS alike, both on one line under its name. When they give different widths, the
 width column adds them in brackets and the tooltip names each one's.
-An entry stays a minute after the last announcement, as long as the
-network table keeps an AP. That table drops one sooner when its 250
+An entry stays two minutes after the last announcement, as long as the
+network table keeps an AP; then it is kept as absent until a new entry
+needs its slot, shown in the Absent view (see [Absent](wifi-views.md)),
+and carries on when an AP announces it again. That table drops one sooner when its 250
 slots are full in a dense area; the entry keeps the announcing AP's
 name and channel for that, and marks it *(gone)*.
+
+![The 6 GHz list: three BSSs only announced, each with its Discovery button](images/35-sixghz-list.png)
 
 In the tooltip, every AP has a **6 GHz** row in RADIO with
 each 6 GHz BSS it announces (channel, width, BSSID, co-located, and the
@@ -141,9 +145,11 @@ profile leaves out, stay as an earlier probe response gave them. The 6 GHz list 
 columns of the BSSID table; an
 entry known only from a Reduced Neighbor Report fills name, BSSID,
 vendor, channel and width, a described one every column. There is no
-RSSI column: the sensor never hears 6 GHz. Its tooltip has the same
+RSSI column: the sensor never hears 6 GHz. *Known* (hidden at first, under
+**Columns ▾**) says since when the entry was first announced. Its tooltip has the same
 content as that of a BSS on 2.4 or 5 GHz: security, standard and capabilities, load, power, multi-link. It
-says which response described it and how long ago, and the **6 GHz**
+says which response described it and how long ago (CAPTURE has a
+*[pcap]* link to those responses of that AP), and the **6 GHz**
 row in RADIO gives the AP type (indoor/LPI, standard power, very low
 power), duplicated beacons, the minimum rate, who announces it and
 the PSD from the RNR.
@@ -162,7 +168,10 @@ out, its label says why (*no multi-link*, *other MLD* when the RNR
 places the link in another MLD than the announcing APs') and its title
 more. A description goes out of date when the AP MLD announces a new
 BSS Parameters Change Count for the link: the button is then usable
-again, its title says why (the bell notes the change too). It is the one thing the sensor sends, and
+again, its title says why (the bell notes the change too). The same
+when the RNR moves the link to another channel: the old description
+is dropped, the row, the graph and the tooltip go by the RNR again,
+and the tooltip says on which channel it was described. It is the one thing the sensor sends, and
 its title says so and lists the candidates: the APs of the MLD that
 announce the BSS, 5 GHz first, then 2.4 GHz, each by RSSI. A click
 sends one directed probe request to the first, from a random locally
@@ -181,6 +190,8 @@ follows. The answer is parsed like any probe response, so the row
 fills in; the request and the answer are in the AP's pcap, and the
 event log lists every request under the client that asked, with the
 random address it came from.
+
+![After one Discovery click: the first row described in full, its button greyed out](images/37-sixghz-discovered.png)
 
 **MLD parameters.** Where the RNR entry carries them (TBTT information
 of 16 octets or more), the tooltip names for each announcing AP the

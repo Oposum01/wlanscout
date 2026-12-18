@@ -125,6 +125,22 @@ def test_no_header_without_a_guess(opened):
     ([["000456", 2, "Cambium Networks Lim"]], "",
      ["Manufacturer: Cambium"]),
     ([["00A057", 8, "LANCOM Systems"]], "", ["Manufacturer: LANCOM"]),
+    # Apple's hotspot element, copied by phones with other chips
+    ([["8CFDF0", 1, "Qualcomm"], ["0017F2", 6, "Apple"]], "",
+     ["Manufacturer: Xiaomi", "Chip: Qualcomm"]),
+    ([["0017F2", 6, "Apple"], ["000CE7", 8, "MediaTek"]], "",
+     ["Manufacturer: Xiaomi", "Chip: MediaTek"]),
+    # A router set up to copy it, without a chip element
+    ([["0017F2", 6, "Apple"]], "", []),
+    # Another of Apple's types beside it: no copy
+    ([["8CFDF0", 1, "Qualcomm"], ["0017F2", 6, "Apple"],
+      ["0017F2", 14, "Apple"]], "",
+     ["Manufacturer: Apple", "Chip: Qualcomm"]),
+    # Apple's own: with Broadcom's element, or with another type
+    ([["0017F2", 6, "Apple"], ["001018", 2, "Broadcom"]], "",
+     ["Manufacturer: Apple", "Chip: Broadcom"]),
+    ([["0017F2", 6, "Apple"], ["0017F2", 14, "Apple"]], "",
+     ["Manufacturer: Apple"]),
     # Intel's driver element: the chip, also for stations
     ([["001735", 8, "Intel Wireless Netwo"]], "", ["Chip: Intel"]),
     # hostapd's QCA elements say nothing about chip or maker
@@ -137,6 +153,15 @@ def test_no_header_without_a_guess(opened):
 ])
 def test_maker_rules(opened, voui, vendor, lines):
     assert header_lines(opened, {"voui": voui, "vendor": vendor}) == lines
+
+
+def test_mi_share_ap(opened):
+    ap = {"ssid": "ap_mishare_cf60", "voui": [["0017F2", 6, "Apple"]]}
+
+    assert header_lines(opened, ap) == ["Manufacturer: Xiaomi"]
+    # A station in that network is not one for it
+    assert not opened.js("isXiaomiHotspot({mac: '02:00:00:00:00:01', "
+                         "ssid: 'ap_mishare_cf60'})")
 
 
 def test_station_best_guess(opened):

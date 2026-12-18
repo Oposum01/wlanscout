@@ -212,7 +212,7 @@ void noteSixGhz(const uint8_t *bssid, uint8_t opClass,
     {
         if (!sixGhz[i].valid)
         {
-            if (freeIx < 0)
+            if (freeIx < 0 && !sixGhz[i].kept)
                 freeIx = i;
 
             continue;
@@ -238,16 +238,47 @@ void noteSixGhz(const uint8_t *bssid, uint8_t opClass,
         }
     }
 
+    // Absent and announced again: the entry carries on; else for a
+    // new one a free slot, the one absent longest, the oldest one
+    int keptIx = -1;
+
+    for (int i = 0; slot < 0 && i < MAX_SIXG_BSS; i++)
+    {
+        if (!sixGhz[i].kept)
+            continue;
+
+        bool same = (bssid != nullptr)
+            ? (memcmp(sixGhz[i].bssid, bssid, 6) == 0)
+            : (haveShortSsid && sixGhz[i].shortSsid == shortSsid &&
+               sixGhz[i].channel == channel);
+
+        if (same)
+        {
+            slot = i;
+            sixGhz[i].kept = false;
+        }
+        else if (keptIx < 0 ||
+                 sixGhz[i].lastSeen < sixGhz[keptIx].lastSeen)
+            keptIx = i;
+    }
+
     if (slot < 0)
     {
-        slot = (freeIx >= 0) ? freeIx : oldIx;
+        slot = (freeIx >= 0) ? freeIx : (keptIx >= 0) ? keptIx : oldIx;
 
         memset(&sixGhz[slot], 0, sizeof(SixGhzBss));
 
         sixGhz[slot].psd = 127;
+        sixGhz[slot].firstSeen = millis();
     }
 
     SixGhzBss &e = sixGhz[slot];
+
+    // Moved to another channel since a multi-link response described
+    // it, absent in between or not: that description is out of date
+    // as well (a new entry has none)
+    if (e.profSeen && e.channel != channel)
+        e.profStale = true;
 
     e.valid    = true;
     e.opClass  = opClass;

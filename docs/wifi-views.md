@@ -40,14 +40,28 @@ At the right end of the heading line is a **6 GHz** button, greyed out
 until an AP on 2.4 or 5 GHz announces a 6 GHz BSS. It switches the
 graph to the 6 GHz BSSs as announced (Reduced Neighbor Report,
 multi-link responses), across the European range, channels 1 to 93
-(5925-6425 MHz), or the whole band once one lies beyond; faint lines
+(5925-6425 MHz), or the whole band once one surely lies beyond; faint lines
 mark the fixed 80 and 160 MHz blocks. The sensor does not hear 6 GHz,
 so there is no RSSI: every BSS has the same height, the width and
-centre from a multi-link description where there is one, else from the
-operating class around the primary channel. A hover shows its tooltip
-from the 6 GHz list, a click keeps it open; the lit button goes back.
-The network table stays as it is, the 6 GHz list below it is that
-band's table. The choice is not kept over a reload.
+centre from a multi-link description where there is one, else from a
+described BSS on the same channel that the same AP announces (the
+nontransmitted BSSIDs of a Multiple BSSID set), else from the
+operating class around the primary channel. 320 MHz channels overlap
+(320-1 and 320-2) and class 137 does not say which one: such a BSS is
+drawn dashed, on 320-1, or on 320-2 where 320-1 would leave the
+European range and the announcing AP's Country element is a European
+one; its tooltip says so. Such a guess never widens the axis to the
+whole band. Subchannels a described BSS leaves out (preamble
+puncturing, from its EHT Operation element) are cross-hatched as on
+5 GHz; an RNR does not carry them, so an announced-only BSS is drawn
+whole. A hover shows its tooltip
+from the 6 GHz list, a click keeps it open. In this view the 6 GHz
+button reads *Back to 2.4/5 GHz* and goes back.
+Below the graph only the 6 GHz list remains, the network table of 2.4
+and 5 GHz is hidden until the button goes back. The choice is not kept
+over a reload.
+
+![The 6 GHz view: a 160 MHz BSS on channel 1, two BSSIDs of one AP at 320 MHz, dashed since class 137 leaves 320-1 or 320-2 open](images/36-sixghz-graph.png)
 
 #### Special shapes
 
@@ -124,7 +138,8 @@ channels in the stretch, e.g. *channels 36–48 (5170–5250 MHz)* for an
 Where the busiest reporter changes within a stretch, a 160 MHz BSS
 with a busier 80 MHz one on its upper half, the tooltip says *up to*
 the highest and lists the parts, e.g. *channels 100–112: 87 %,
-channels 116–128: 100 %*.
+channels 116–128: 100 %*. A click on the hatch keeps the tooltip
+open, as on a BSS.
 
 The tooltip also says how long the stretch has
 been at 40 % or more, through red without starting anew, and its *load
@@ -204,13 +219,16 @@ reverses the order.
 table and its graph too (an announced BSS by what its tooltip says:
 SSID, BSSID, channel, width, the announcing APs). Every
 word has to match somewhere, and it searches more than the columns:
-the tooltip's capabilities, 11k and 11v detail, multi-link, spatial
-streams, Tx power envelope, unknown elements and the notes as well. So
+everything the tooltip says, the folded details included, so a word
+the tooltip marks is one the filter finds. So
 `eirp` lists the APs that send a power envelope, `mlo 5ghz` the 5 GHz
 links of AP MLDs, `dfs` those on DFS channels, `ch:36 80mhz` what it
 says. Matching is by substring and ignores case, word by word:
 `pmf required` finds *pmf* in one place and *required* in another, a
-note saying "PMF not required" included. Terms of the form key:value
+note saying "PMF not required" included. Words in quotes match only
+together and in that order: `"no bss load element"` finds that line,
+not the four words scattered over the tooltip; an open quote runs to
+the end, so it works while typing. Terms of the form key:value
 are compared exactly instead: `ch:1` is channel 1, not 11 or 100,
 `pmf:required` what it says; `80mhz` and
 `wifi6` are spellings the filter adds so that a channel number or a
@@ -251,10 +269,25 @@ every BSSID with all it learned (beacon counts, first seen, BSS load,
 elements) and the 6 GHz list go, and both fill again from what is
 heard next — useful after moving the sensor or before a measurement
 that should start clean. Otherwise an AP stays until it has been
-silent for a minute. The capture buffers, the association history
+silent for two minutes, the absent ones with it. The capture buffers, the association history
 and the IE catalog stay; they have their own buttons. While a
 snapshot is shown, Flush is greyed out: there is no live table to
 empty until *Back to live*.
+
+**Absent (N)**, left of Flush: a BSS silent for two minutes leaves the
+table and the graph, but the sensor keeps what it knew until a new BSS
+needs the slot, of its 250 the one absent longest first. The button
+switches graph and table to those only, as they were when last heard:
+dashed in the graph at their last RSSI, without the load hatch, Age
+the time since. The filter, the band buttons and the columns apply as
+usual; the button, now *Back to live*, goes back. The 6 GHz list
+below and the 6 GHz graph show the same way only the 6 GHz entries no
+AP announces any more (their Discovery button greyed out, *absent*).
+Heard again, a BSS carries on where it was (Known, counters, the
+bell's comparison). A click in the bell on a BSS no longer in the table
+switches to Absent, one on a live BSS back; one no longer held at all
+is said so under the filter. A restart of the sensor or Flush empties
+them too.
 
 ### Columns
 
@@ -264,6 +297,26 @@ filter still searches every field. The network, station, BLE and
 802.15.4 tables also offer columns that are hidden at first. A column's
 width follows its head's right edge when dragged; a double click there,
 or *Default widths* in the list, gives it back.
+
+**Known** (hidden at first) says how long the sensor has known the
+BSS, absences included, **Seen for** (hidden at first) how long it has
+heard it since its last absence of 5 min or more, **Age** how long
+ago it last heard it, in seconds; an absent BSS from 1000 s on in
+minutes, hours or days. From a minute on Known and Seen for count in
+minutes, from an hour in hours, from a day in days; the tooltip's
+CAPTURE row gives the
+second unit as well (*known for 1 h 6 min*).
+
+**Timeline 2h** (hidden at first) draws the last 2 h of a BSS, one pixel
+a minute: green heard in that minute, red the sweep listened on its
+channel (on 2.4 GHz on one within two) and did not hear it, grey no
+data — another channel swept, BLE mode, before it was first heard or
+before the restart. Sorted, it puts the BSSs missed most often first.
+The tooltip's TIME has the same for 24 h under *Heard*. A weak BSS
+that comes and goes shows as a red-green comb long before it goes
+absent. The sensor keeps a bit per minute and network (45 kB for
+250); the page fetches it on its own, at most once a minute while the
+column is shown, and not in a snapshot.
 
 **Standard** shows the Wi-Fi generation and, after a middle dot, every
 PHY generation the BSS announces — `6 · b/g/n/ax` rather than just
@@ -550,6 +603,11 @@ not repeated. These OUIs belong to the chip maker and show as *Chip*:
   wireless CarPlay for instance. Its own fields are decoded instead —
   name, manufacturer and model, e.g. `My SEAT 4624`, `SEAT`, `SE3821` —
   and the manufacturer field shows top right as *Manufacturer: SEAT*.
+- Apple's hotspot element (`00:17:F2` type 6) counts only beside a
+  Broadcom element: some other phones copy it, so that Apple devices
+  take them for a personal hotspot. Apple's other types always count.
+  The copy beside a Qualcomm, MediaTek or Unisoc element, or an SSID
+  starting with `ap_mishare_`, gives *Manufacturer: Xiaomi*.
 
 Up to six vendor elements are kept per BSS, collected over beacons and
 probe responses. An AP that sends none of its own shows nothing there;

@@ -348,6 +348,10 @@ table.kv td:first-child {
     table.kv td:first-child {
         width: 120px;
     }
+
+    .fwGrid {
+        grid-template-columns: 120px 1fr;
+    }
 }
 
 canvas {
@@ -399,6 +403,13 @@ button {
 button.modeBtn.active {
     background: #1d4a63;
     border-color: #2f7ea6;
+    color: #fff;
+}
+
+/* USB and Serial on the static page while no link is up */
+button.modeBtn.unlinked {
+    background: #5a2020;
+    border-color: #d08080;
     color: #fff;
 }
 
@@ -586,6 +597,20 @@ span.dim {
     color: #555;
 }
 
+/* The minutes a BSS was heard: green heard, red listened to but not
+   heard, grey no data; see "Timeline" */
+img.tlBar {
+    width: 120px;
+    height: 10px;
+    vertical-align: middle;
+    image-rendering: pixelated;
+}
+
+img.tlBar.day {
+    width: 288px;
+    image-rendering: auto;
+}
+
 a.dl {
     color: #4ea3d8;
     text-decoration: none;
@@ -652,9 +677,50 @@ tbody tr.assocSeen.highlight {
     margin-bottom: 10px;
 }
 
+/* Settings -> Firmware: what each row is for on the left, as in the
+   kv tables above; on a phone the label above its row */
+.fwGrid {
+    display: grid;
+    grid-template-columns: 190px 1fr;
+    row-gap: 10px;
+    align-items: center;
+    margin-top: 10px;
+}
+
+/* As the label cell of a kv table: 13 px, 6 px in */
+.fwLabel {
+    color: #888;
+    font-size: 13px;
+    padding-left: 6px;
+}
+
+.fwRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.fwPair {
+    display: flex;
+    gap: 8px;
+}
+
+.fwStatus {
+    margin-top: 10px;
+    min-height: 1.2em;
+}
+
 /* Right end of the row, above the graph's top right corner */
 .flushBtn {
     margin-left: auto;
+}
+
+/* The Absent view's button, lit while it is on */
+button.absentBtn.on {
+    background: #1d4a63;
+    border-color: #2f7ea6;
+    color: #fff;
 }
 
 /* In a snapshot there is no live table to empty */
@@ -952,6 +1018,30 @@ th {
     .section {
         margin: 8px;
         padding: 8px;
+    }
+
+    /* Firmware: the label above its row, one button a line, Backup
+       and Restore side by side */
+    .fwGrid {
+        display: block;
+    }
+
+    .fwLabel {
+        padding: 12px 0 6px;
+        font-size: 11px;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+    }
+
+    .fwRow > button,
+    .fwRow > input[type=file],
+    .fwCheck,
+    .fwPair {
+        flex: 1 1 100%;
+    }
+
+    .fwPair > button {
+        flex: 1 1 0;
     }
 
     /* The four view tabs on one line */
@@ -1673,7 +1763,16 @@ Clear
       id="filterInfo">
 </span>
 
+<button id="absentBtn"
+        class="absentBtn"
+        style="margin-left:auto"
+        title="Networks no longer heard, kept until their slot is needed: graph and table show those only, as last heard"
+        onclick="window.toggleAbsent()">
+Absent
+</button>
+
 <button class="flushBtn"
+        style="margin-left:6px"
         title="Empty the network table; it fills again from what is heard next"
         onclick="uiAction(window.flushTable, 'networks')">
 Flush
@@ -1690,6 +1789,8 @@ Flush
 <div style="height:15px"></div>
 
 
+<div id="networkTableBox">
+
 <table class="fixedCols">
 
 <thead id="networkHead">
@@ -1702,6 +1803,8 @@ Flush
 
 
 <div style="height:20px"></div>
+
+</div>
 
 
 <div class="title">
@@ -1727,7 +1830,8 @@ Flush
 <th style="cursor:default;width:120px">Capabilities</th>
 <th style="cursor:default;width:76px">Stations</th>
 <th style="cursor:default">Announced by</th>
-<th style="cursor:default;width:54px">Age</th>
+<th style="cursor:default;width:70px" data-hidden>Known</th>
+<th style="cursor:default;width:60px">Age</th>
 <th style="cursor:default;width:50px">&#x26a0;</th>
 </tr>
 </thead>
@@ -1754,6 +1858,7 @@ on 2.4 or 5 GHz has, but RSSI, and the same tooltip.
 
 
 <div class="small"
+     id="networkTableHelp"
      style="margin-top:8px">
 Click a column header to sort, hover for full details,
 click a bar to restrict the sweep to that channel. An SSID
@@ -2368,36 +2473,11 @@ Firmware
 </tbody>
 </table>
 
-<div class="networkControls"
-     id="otaControls"
-     style="margin-top:10px">
+<div class="fwGrid"
+     id="otaControls">
 
-<input type="file"
-       id="otaFile"
-       accept=".bin">
-
-<button onclick="uiAction(window.uploadFirmware)">
-Upload and restart
-</button>
-
-<button id="otaRollback"
-        style="display:none"
-        onclick="uiAction(window.rollbackFirmware)">
-Back to previous firmware
-</button>
-
-<button id="rebootBtn"
-        onclick="uiAction(window.rebootSensor)">
-Reboot
-</button>
-
-<span class="small"
-      id="otaStatus">
-</span>
-
-</div>
-
-<div class="networkControls">
+<div class="fwLabel">Releases</div>
+<div class="fwRow">
 
 <button onclick="uiAction(window.checkFirmwareUpdate, true)">
 Check for new firmware
@@ -2425,6 +2505,85 @@ Update in download mode
       id="otaUpdate">
 </span>
 
+</div>
+
+<div class="fwLabel"
+     id="otaUpdateLabel">Update</div>
+<div class="fwRow"
+     id="otaUpdateRow">
+
+<input type="file"
+       id="otaFile"
+       accept=".bin">
+
+<button onclick="uiAction(window.uploadFirmware)">
+Upload and restart
+</button>
+
+<button id="otaRollback"
+        style="display:none"
+        onclick="uiAction(window.rollbackFirmware)">
+Back to previous firmware
+</button>
+
+</div>
+
+<div class="fwLabel">Restart</div>
+<div class="fwRow">
+
+<button id="rebootBtn"
+        onclick="uiAction(window.rebootSensor)">
+Reboot
+</button>
+
+</div>
+
+<div class="fwLabel">Data</div>
+<div class="fwRow">
+
+<label class="small fwCheck"
+       title="Before restarting for a reboot or an update the sensor writes its data to flash and loads it back: networks, stations, graphs, timeline. Not when the new firmware stores its tables differently.">
+<input type="checkbox"
+       id="keepData"
+       checked>
+keep data across restarts and updates
+</label>
+
+<label class="small fwCheck"
+       title="Also the captured frames (pcap), for a restart and for a backup. Saving takes longer, up to half a minute with full logs.">
+<input type="checkbox"
+       id="keepPcap">
+with frames (pcap)
+</label>
+
+<span class="fwPair">
+
+<button id="backupBtn"
+        title="Download what the sensor has collected, as kept across a restart: networks, stations, graphs, timeline, with frames when ticked. Restore puts it back later, on this sensor only."
+        onclick="uiAction(window.backupSensor)">
+Backup
+</button>
+
+<button id="restoreBtn"
+        title="Put a backup of this sensor back: it restarts with the backup's data, what it collected since is dropped. Tables a newer firmware lays out differently start empty."
+        onclick="document.getElementById('restoreFile').click()">
+Restore&hellip;
+</button>
+
+</span>
+
+<input type="file"
+       id="restoreFile"
+       accept=".wlsbak"
+       style="display:none"
+       onchange="uiAction(() => window.restoreSensor(this))">
+
+</div>
+
+</div>
+
+<div class="small fwStatus"
+     id="otaStatus">
 </div>
 
 </div>
@@ -2921,6 +3080,8 @@ Tasks
 <tr>
 <th style="cursor:default">Task</th>
 <th style="cursor:default">CPU</th>
+<th style="cursor:default"
+    title="lowest and highest share of a 10 s window since the start">Since start</th>
 <th style="cursor:default">Stack never used</th>
 </tr>
 </thead>
@@ -3106,6 +3267,20 @@ let lastPointerType = "mouse";  // see letTapThrough()
 let tipTapTimer = null;
 let historyData = null;
 let networks = [];
+
+/*
+ * Absent networks: out of the table, their data kept by the sensor
+ * until a new one needs the slot (/api/networks?absent=1). Loaded
+ * while the Absent button is on, every 10 s at most.
+ */
+let showAbsent = false;
+let absentNetworks = [];
+let absentCount = 0;
+let absentLoadedAt = 0;
+let absentLoading = false;
+let absentSix = [];
+// A BSSID asked for (the bell) that is not held at all any more
+let absentMissing = null;
 let stations = [];
 
 // AWDL senders from /api/clients, for the station tooltip
@@ -3694,6 +3869,8 @@ function flushTable(what)
         {
             networks = [];
             sixGhzList = [];
+            absentNetworks = [];
+            absentCount = 0;
             updateNetworkTable();
             updateSixTable();
             drawNetworkGraph();
@@ -3780,7 +3957,9 @@ function filterHelpHtml(list, what)
         "the tooltip say about " + what + ", each on its own and as " +
         "part of a word too: names, addresses, vendor, the tooltip's " +
         "lines and its notes (<code>tkip</code>, <code>evil twin</code> " +
-        "\u2026). Further terms:<br>" + list.map(([term, meaning]) =>
+        "\u2026). Words in quotes only together, in that order: " +
+        "<code>\"no bss load element\"</code>. Further terms:<br>" +
+        list.map(([term, meaning]) =>
             "<code>" + escapeHTML(term) + "</code> " + escapeHTML(meaning))
         .join(" \u00b7 ");
 }
@@ -5030,6 +5209,16 @@ function resetViewData()
     liveData = null;
     historyData = null;
     networks = [];
+    // The Absent view is of the live sensor only: a snapshot keeps
+    // none of them
+    showAbsent = false;
+    absentNetworks = [];
+    absentSix = [];
+    absentCount = 0;
+    timeline = new Map();
+    timelineAllAt = 0;
+    timelineAsked = new Map();
+    timelineImages = new Map();
     stations = [];
     awdlDevices = [];
     assocHistory = null;
@@ -5836,9 +6025,21 @@ function showOffline()
     document.getElementById("status").innerText = offlineText();
 }
 
+/*
+ * The sensor answers nothing while it writes a backup, 10 s and more
+ * with the frame logs. A reload then breaks off the download.
+ */
+const BACKUP_BUSY_TEXT =
+    "The sensor is busy with the backup: do not reload the page";
+
+let backupRunning = false;
+
 // What the status line says when the sensor does not answer
 function offlineText()
 {
+    if (backupRunning)
+        return BACKUP_BUSY_TEXT;
+
     return isStaticPage() && !usbLink
         ? "Not connected: plug in the sensor's USB port and press USB"
         : "Connection lost";
@@ -5850,6 +6051,7 @@ function clearOfflineText()
 
     if (status.innerText === offlineText() ||
         status.innerText === "Connection lost" ||
+        status.innerText === BACKUP_BUSY_TEXT ||
         status.innerText.startsWith("Not connected"))
     {
         status.innerText = "";
@@ -5866,6 +6068,9 @@ function showUsbState(text)
         const button = document.getElementById(id);
 
         button.classList.toggle("active", !!on);
+        // Red while nothing is connected, so it is the first thing
+        // to press
+        button.classList.toggle("unlinked", !usbLink);
         button.title = text;
         button.innerText = on ? name + " \u2713" : name;
     });
@@ -6118,6 +6323,20 @@ function showTip(html, clientX, clientY, pinnable = false)
 const reEscape = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /*
+ * The terms of a filter, lower case: each word, or the words in
+ * quotes as one, which then match only together and in that order
+ * ("no bss load element"). An open quote runs to the end, so it
+ * already works while typing.
+ */
+function filterTerms(text)
+{
+    return [...(text || "").toLowerCase().matchAll(/"([^"]*)"?|(\S+)/g)]
+        .map(m => m[1] !== undefined ? m[1].trim().replace(/\s+/g, " ")
+                                     : m[2])
+        .filter(t => t);
+}
+
+/*
  * Words the filter adds of its own (see FILTER_HELP) are not in the
  * tooltip as typed: mlo stands for the MULTI-LINK section, wifi7 for
  * "Wi-Fi 7", 80mhz for "80 MHz". What each marks instead, beside
@@ -6148,12 +6367,13 @@ function filterMarkPattern(t)
         .map(([re, f]) => { const m = t.match(re); return m ? f(m) : ""; })
         .filter(x => x);
 
-    return [reEscape(t)].concat(extra).join("|");
+    // Words in quotes across any space between them
+    return [reEscape(t).replace(/ /g, "\\s+")].concat(extra).join("|");
 }
 
 function markFilterHits(root, text, keys)
 {
-    const terms = (text || "").toLowerCase().split(/\s+/).filter(t =>
+    const terms = filterTerms(text).filter(t =>
     {
         const kv = t.match(/^([a-z]+):(.+)$/);
 
@@ -7203,12 +7423,27 @@ function heCapText(x)
  * a neighbour's, for spatial reuse among others. Colour 0 is no
  * colour, so two BSSs with it do not collide.
  */
+/*
+ * The BSSs on the same channel as n: in the network table for 2.4
+ * and 5 GHz, among the described 6 GHz links for one of those, whose
+ * channels 1 to 13 are not the 2.4 GHz ones
+ */
+function sameChannelNets(n)
+{
+    const pool = n.six
+        ? sixGhzList.map(e => e.net).filter(o => o)
+        : networks;
+
+    return pool.filter(o => o !== n && o.bssid !== n.bssid &&
+                            o.channel === n.channel);
+}
+
 function colourTwins(n)
 {
     if (!n.color || n.color[1] || !n.color[0])
         return [];
 
-    return networks.filter(o => o !== n && o.channel === n.channel &&
+    return sameChannelNets(n).filter(o =>
         o.color && !o.color[1] && o.color[0] === n.color[0] &&
         !nearAddress(o.bssid, n.bssid));
 }
@@ -8266,7 +8501,7 @@ function matchesFilter(n)
         return true;
 
     const terms =
-        filterText.toLowerCase().split(/\s+/).filter(t => t);
+        filterTerms(filterText);
 
     const haystack = [
         n.ssid,
@@ -8361,10 +8596,45 @@ function matchesFilter(n)
         (n.voui || []).map(v => v[2]).join(" "),
         apMakers(n).chips.map(c => c + " chip").join(" "),
         (n.unk || []).map((c, i) => unknownElementText(n, i)).join(" "),
-        networkNotes(n).map(note => note[1]).join(" ")
+        // Their text, not the markup of a link in them
+        networkNotes(n).map(note => note[1].replace(/<[^>]*>/g, ""))
+            .join(" ")
     ].join(" ").toLowerCase();
 
-    return terms.every(t => termMatches(t, n, haystack, FILTER_KEYS));
+    // A word not among those: what the tooltip says, as it marks it
+    return terms.every(t => termMatches(t, n, haystack, FILTER_KEYS) ||
+                            inTooltipText(t, n, networkTooltip));
+}
+
+/*
+ * The text of a network's or station's tooltip (tooltip(x)), details
+ * included, for the filter. Built once per object: each answer of the
+ * API brings new ones, so it follows the data. Lines apart by a
+ * space, so no word runs into the next.
+ */
+const tooltipTexts = new WeakMap();
+
+function tooltipSearchText(x, tooltip = networkTooltip)
+{
+    let t = tooltipTexts.get(x);
+
+    if (t === undefined)
+    {
+        const d = document.createElement("div");
+
+        d.innerHTML = tooltip(x).replace(/<(br|div|tr|summary)\b/g,
+                                         " <$1");
+        t = d.textContent.replace(/\s+/g, " ").toLowerCase();
+        tooltipTexts.set(x, t);
+    }
+
+    return t;
+}
+
+// A plain word (not key:value) in the tooltip's text
+function inTooltipText(t, x, tooltip)
+{
+    return !/^[a-z]+:/.test(t) && tooltipSearchText(x, tooltip).indexOf(t) >= 0;
 }
 
 
@@ -8382,13 +8652,10 @@ function matchesSixFilter(e)
     if (e.net)
         return matchesFilter(e.net);
 
-    const terms = filterText.toLowerCase().split(/\s+/).filter(t => t);
-    const d = document.createElement("div");
-
-    d.innerHTML = sixTooltip(e);
+    const terms = filterTerms(filterText);
 
     const haystack = [
-        d.textContent, e.ssid, e.bssid, "6ghz", "ch " + e.ch,
+        e.ssid, e.bssid, "6ghz", "ch " + e.ch,
         e.width ? e.width + "mhz" : "",
         (e.reps || []).some(r => (sixMldOfRep(r) || {}).id > 0)
             ? "mbssid multiple bssid nontransmitted" : ""
@@ -8396,7 +8663,8 @@ function matchesSixFilter(e)
 
     const keys = { ch: (x, v) => String(x.ch) === v };
 
-    return terms.every(t => termMatches(t, e, haystack, keys));
+    return terms.every(t => termMatches(t, e, haystack, keys) ||
+                            inTooltipText(t, e, sixTooltip));
 }
 
 function filteredNetworks()
@@ -8735,6 +9003,17 @@ function configChangeText(what, from, to)
     if (what === "restart")
         return "AP restarted, was up " + uptimeText(Number(from));
 
+    // "link 3: 4" → "link 3: 5", the BSS Parameters Change Count the
+    // RNR gives that 6 GHz link
+    const six = what === "6 GHz link parameters" &&
+                /^link (\d+): (\d+)$/.exec(from);
+    const sixTo = six && /^link (\d+): (\d+)$/.exec(to);
+
+    if (sixTo && six[1] === sixTo[1])
+        return "6 GHz link " + six[1] + " parameters, change count " +
+               "<span class='dim'><s>" + six[2] + "</s></span> → " +
+               sixTo[2];
+
     if (what === "two clocks")
         return "two devices send as this BSSID, their beacon timers " +
                escapeHTML(to);
@@ -8881,11 +9160,36 @@ function filterChange(bssid)
 
     filterText = bssid;
 
+    // A BSS of 2.4 or 5 GHz out of the view chosen (the 6 GHz one, or
+    // the other band): back to both, where its row and graph are
+    const n = networks.find(o => o.bssid === bssid && !o.six);
+
+    if (n && graphBand && (graphBand === "6" || !inShownBand(n)))
+        setGraphBand("");
+
+    absentMissing = null;
+
+    // A live one: out of the Absent view
+    if (n && showAbsent)
+        setAbsentShown(false);
+
     updateNetworkTable();
     drawNetworkGraph();
     updateSixTable();
 
     document.getElementById("changesPanel").classList.remove("open");
+
+    // Out of the table by now: among the absent ones, or not held at
+    // all any more, which the line under the filter says
+    if (!n && !sixGhzList.some(e => e.bssid === bssid) && !snapshotView)
+        return setAbsentShown(true).then(() =>
+        {
+            if (!absentNetworks.some(o => o.bssid === bssid))
+            {
+                absentMissing = bssid;
+                updateNetworkTable();
+            }
+        });
 }
 
 window.filterChange = filterChange;
@@ -9148,6 +9452,70 @@ function hatchRect(ctx, x0, x1, top, bottom, util)
 
 
 /*
+ * A trapeze from xl to xr with count 20 MHz subchannels, some left
+ * out (gone(i), preamble puncturing): filled where it sends, the
+ * fill style as set, and cross-hatched in hatch over each run left
+ * out, with the marker of the load hatch in badge at its top right.
+ * Called with the trapeze's path as clip. Returns the runs left out
+ * as [x0, x1].
+ */
+function fillPunctured(ctx, xl, xr, y, bottom, count, gone, hatch, badge)
+{
+    const sub = (xr - xl) / count;
+    const runs = [];
+
+    // Runs of neighbouring subchannels, filled or hatched as one
+    for (let i = 0; i < count; )
+    {
+        let k = i;
+
+        while (k < count && gone(k) === gone(i))
+            k++;
+
+        const x0 = xl + i * sub;
+        const span = (k - i) * sub;
+
+        if (!gone(i))
+            ctx.fillRect(x0, y, span, bottom - y);
+        else
+        {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(x0, y, span, bottom - y);
+            ctx.clip();
+            ctx.beginPath();
+
+            // Cross-hatched, both diagonals
+            for (let d = -(bottom - y); d < span; d += 6)
+            {
+                ctx.moveTo(x0 + d, bottom);
+                ctx.lineTo(x0 + d + (bottom - y), y);
+                ctx.moveTo(x0 + d, y);
+                ctx.lineTo(x0 + d + (bottom - y), bottom);
+            }
+
+            ctx.strokeStyle = hatch;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.restore();
+
+            // At an edge of the trapeze inside its shoulder, not on
+            // the slope
+            const edge = Math.min(12, (xr - xl) * 0.15);
+
+            loadBadge(ctx, Math.max(x0, xl + edge),
+                      Math.min(x0 + span, xr - edge), y, false, badge);
+
+            runs.push([x0, x0 + span]);
+        }
+
+        i = k;
+    }
+
+    return runs;
+}
+
+/*
  * A marker in the top right corner of the hatched stretch.
  *
  * The hatch alone says "busy" but not how busy without
@@ -9224,6 +9592,21 @@ let graphBand = (() =>
 
 let graphBandButtons = [];
 
+/*
+ * In the 6 GHz view only the 6 GHz list below the graph: the
+ * network table of 2.4 and 5 GHz and its help are hidden
+ */
+function showSixTableOnly(on)
+{
+    ["networkTableBox", "networkTableHelp"].forEach(id =>
+    {
+        const el = document.getElementById(id);
+
+        if (el)
+            el.style.display = on ? "none" : "";
+    });
+}
+
 function setGraphBand(band)
 {
     graphBand = band;
@@ -9239,8 +9622,8 @@ function shownGraphBand()
 {
     const swept = activeChannels();
 
-    // The 6 GHz view leaves the network table as it is: the 6 GHz
-    // list below it is that band's table
+    // The 6 GHz view hides the network table rather than filter it:
+    // the 6 GHz list below it is that band's table
     if (graphBand === "6")
         return "";
 
@@ -9265,11 +9648,13 @@ function bandButtonTip(band)
 
     if (band === "6")
         return graphBand === "6"
-            ? "<b>Back to 2.4 and 5 GHz</b>"
+            ? "<b>Back to 2.4 and 5 GHz</b><br><span class='dim'>Graph " +
+              "and network table as before.</span>"
             : "<b>Show the 6 GHz networks</b><br><span class='dim'>As " +
               "announced on 2.4 and 5 GHz (Reduced Neighbor Report, " +
               "multi-link responses). The sensor does not hear 6 GHz: " +
-              "no RSSI, so all at one height. The sweep stays as it " +
+              "no RSSI, so all at one height. Below it only the 6 GHz " +
+              "list, the network table is hidden. The sweep stays as it " +
               "is.</span>";
 
     const name = band === "24" ? "2.4 GHz" : "5 GHz";
@@ -9284,8 +9669,12 @@ function bandButtonTip(band)
 
 function bandButtonAt(x, y)
 {
+    // A finger is wider than the button: on touch it takes taps a
+    // little further down too (not up, Flush is just above it)
+    const below = lastPointerType === "mouse" ? 0 : 10;
+
     const b = graphBandButtons.find(r => x >= r.x0 && x <= r.x1 &&
-                                         y >= r.y0 && y <= r.y1);
+                                         y >= r.y0 && y <= r.y1 + below);
 
     return b ? b.band : null;
 }
@@ -9296,9 +9685,10 @@ function bandButtonAt(x, y)
  */
 function drawSixButton(ctx, right)
 {
-    const on = sixGhzList.length > 0;
+    const on = sixShown().length > 0;
     const lit = graphBand === "6";
-    const label = "6 GHz";
+    // In the 6 GHz view it says where it goes
+    const label = lit ? "Back to 2.4/5 GHz" : "6 GHz";
 
     ctx.font = "13px Arial";
 
@@ -9404,8 +9794,10 @@ function drawNetworkGraph()
     sixHits = [];
 
     // The 6 GHz view, while there is anything to show in it
-    if (graphBand === "6" && !sixGhzList.length)
+    if (graphBand === "6" && !sixShown().length)
         graphBand = "";
+
+    showSixTableOnly(graphBand === "6");
 
     if (graphBand === "6")
     {
@@ -9435,7 +9827,9 @@ function drawNetworkGraph()
 
     const inBand = ch => !graphBand || (graphBand === "24") === isBand24(ch);
 
-    const shown = filteredNetworks().filter(inShownBand);
+    // The Absent view: those, as last heard, instead of the live ones
+    const shown = showAbsent ? shownAbsent()
+                             : filteredNetworks().filter(inShownBand);
 
     const bands =
         computeLayout(swept.filter(inBand), left, right, shown);
@@ -9576,7 +9970,16 @@ function drawNetworkGraph()
             .sort((a, b) => b.rssi - a.rssi);
 
 
-    drawLoadHatch(ctx, bands, visible, top, bottom);
+    // Their load was then, not now
+    if (!showAbsent)
+        drawLoadHatch(ctx, bands, visible, top, bottom);
+    else
+    {
+        ctx.fillStyle = "#d0a060";
+        ctx.font = "12px Arial";
+        ctx.textAlign = "left";
+        ctx.fillText("Absent networks, as last heard", left + 4, top + 12);
+    }
 
     visible.forEach(n =>
     {
@@ -9633,7 +10036,6 @@ function drawNetworkGraph()
 
         // The 20 MHz subchannels left out (preamble puncturing)
         const out = dsss ? [] : puncturedChannels(n).map(channelToFreq);
-        const sub = (xr - xl) / (w / 20);
         const gone = i => out.includes(f - w / 2 + 10 + i * 20);
 
         // Where the hatch is, for its own line on top of the tooltip
@@ -9652,53 +10054,9 @@ function drawNetworkGraph()
              */
             ctx.save();
             ctx.clip();
-
-            // Runs of neighbouring subchannels, filled or hatched as one
-            for (let i = 0; i < w / 20; )
-            {
-                let k = i;
-
-                while (k < w / 20 && gone(k) === gone(i))
-                    k++;
-
-                const x0 = xl + i * sub;
-                const span = (k - i) * sub;
-
-                if (!gone(i))
-                    ctx.fillRect(x0, y, span, bottom - y);
-                else
-                {
-                    ctx.save();
-                    ctx.beginPath();
-                    ctx.rect(x0, y, span, bottom - y);
-                    ctx.clip();
-                    ctx.beginPath();
-
-                    // Cross-hatched, both diagonals
-                    for (let d = -(bottom - y); d < span; d += 6)
-                    {
-                        ctx.moveTo(x0 + d, bottom);
-                        ctx.lineTo(x0 + d + (bottom - y), y);
-                        ctx.moveTo(x0 + d, y);
-                        ctx.lineTo(x0 + d + (bottom - y), bottom);
-                    }
-
-                    ctx.strokeStyle = colorForNetwork(n, 0.6);
-                    ctx.lineWidth = 1;
-                    ctx.stroke();
-                    ctx.restore();
-
-                    // The marker of the BSS load hatch, top right, in
-                    // the colour of the trapeze
-                    loadBadge(ctx, x0, x0 + span, y, false,
-                              colorForNetwork(n, 0.95));
-
-                    punctX.push([x0, x0 + span]);
-                }
-
-                i = k;
-            }
-
+            punctX.push(...fillPunctured(ctx, xl, xr, y, bottom, w / 20,
+                                         gone, colorForNetwork(n, 0.6),
+                                         colorForNetwork(n, 0.95)));
             ctx.restore();
 
             // The outline again, the clip took the path
@@ -9714,7 +10072,9 @@ function drawNetworkGraph()
 
         ctx.strokeStyle = colorForNetwork(n, 0.95);
         ctx.lineWidth = highlight ? 2.5 : 1.5;
+        ctx.setLineDash(n.absent ? [6, 4] : []);
         ctx.stroke();
+        ctx.setLineDash([]);
 
         graphHits.push({
             n: n,
@@ -9825,7 +10185,11 @@ function drawNetworkGraph()
         ctx.font = "13px Arial";
 
         ctx.fillText(
-            filterText
+            showAbsent
+                ? (absentLoading ? "Loading the absent networks\u2026"
+                   : filterText ? "No absent network matches the filter"
+                   : "No absent networks: none has gone silent yet")
+                : filterText
                 ? "No network matches the filter"
                 : "No networks on the scanned channels",
             (left + right) / 2,
@@ -9839,13 +10203,31 @@ function drawNetworkGraph()
  * The 6 GHz view of the BSSID graph: the BSSs the APs on 2.4 and 5 GHz
  * announce, never heard by the sensor. Without an RSSI every one has
  * the same height; across the European range (channels 1 to 93,
- * 5925-6425 MHz), the whole band once one lies beyond. The fixed
- * 80 and 160 MHz blocks as faint lines. Width and centre from a
- * multi-link description where there is one, else from the operating
- * class around the primary channel (320 MHz on the 320-1 raster).
+ * 5925-6425 MHz), the whole band once one lies beyond for sure,
+ * not just by a guess. The fixed 80 and 160 MHz blocks as faint
+ * lines. Width and centre from a multi-link description where there
+ * is one, else from the operating class around the primary channel
+ * (320 MHz on the 320-1 raster, 320-2 in Europe where 320-1 would
+ * leave its range).
  */
 let sixHits = [];
 let sixHover = null;
+
+/*
+ * The centre frequencies of the 20 MHz subchannels a described
+ * 6 GHz BSS leaves out, when drawn as its description says (span s)
+ */
+function sixPunctured(e, s)
+{
+    const p = e.prof;
+
+    if (!p || !p.punct || !p.centre || p.width !== s.width ||
+        5950 + 5 * p.centre !== s.centre)
+        return [];
+
+    return puncturedChannels({ eht: [p.width, p.centre, p.punct] })
+        .map(ch => 5950 + 5 * ch);
+}
 
 function sixGraphSpan(e)
 {
@@ -9856,17 +10238,131 @@ function sixGraphSpan(e)
     if (prof.centre)
         return { width: width, centre: 5950 + 5 * prof.centre };
 
+    // A described BSS of the same radio: its centre
+    const sib = sixSameRadio(e);
+
+    if (sib)
+        return { width: sib.prof.width,
+                 centre: 5950 + 5 * sib.prof.centre, sib: sib };
+
     const block = Math.floor((primary - 5945) / width);
 
-    return { width: width, centre: 5945 + width * (block + 0.5) };
+    const span = { width: width, centre: 5945 + width * (block + 0.5) };
+
+    if (sixRasterUnsure(e.ch, width))
+    {
+        span.unsure = true;
+
+        // 320-2 instead where 320-1 leaves the European range and
+        // the announcing AP is in Europe, which allows only that
+        const two = 6105 + 320 * Math.floor((primary - 6105) / 320) + 160;
+
+        if (span.centre + 160 > 6425 && two + 160 <= 6425 &&
+            sixInEurope(e))
+            span.centre = two;
+    }
+
+    return span;
+}
+
+/*
+ * A BSS described by a multi-link response on the same primary
+ * channel, announced as wide and by one of the same APs: the same
+ * radio, so the same centre. Nontransmitted BSSIDs of a Multiple
+ * BSSID set are rarely described themselves.
+ */
+function sixSameRadio(e)
+{
+    if (e.prof)
+        return null;
+
+    const mine = sixReporters(e).map(r => r.bssid);
+
+    return sixShown().find(o => o !== e && o.prof && o.prof.centre &&
+                                o.ch === e.ch && o.width === e.width &&
+                                sixReporters(o).some(r =>
+                                    mine.includes(r.bssid))) || null;
+}
+
+/*
+ * The CEPT countries, whose 6 GHz band ends at 6425 MHz: the
+ * announcing AP's Country element names one
+ */
+const CEPT_COUNTRIES = new Set((
+    "AD AL AT AZ BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GE GI " +
+    "GR HR HU IE IS IT LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS " +
+    "RU SE SI SK SM TR UA VA XK EU").split(" "));
+
+function sixInEurope(e)
+{
+    return sixReporters(e).some(r =>
+    {
+        const ap = networks.find(o => o.bssid === r.bssid);
+
+        return ap && ap.cc && CEPT_COUNTRIES.has(ap.cc.substring(0, 2));
+    });
+}
+
+/*
+ * 320 MHz channels overlap: 320-1 centred on 31, 95, 159, 320-2 on
+ * 63, 127, 191. The operating class (137) does not say which, so a
+ * primary inside both leaves it open.
+ */
+function sixRasterUnsure(ch, width)
+{
+    if (width !== 320)
+        return false;
+
+    const inside = c => Math.abs(ch - c) < 32;
+
+    return [31, 95, 159].some(inside) && [63, 127, 191].some(inside);
+}
+
+// Where the 6 GHz view draws a BSS without a description, and why
+function sixSpanText(e)
+{
+    const s = sixGraphSpan(e);
+    const lo = Math.round(s.centre - s.width / 2);
+    const hi = Math.round(s.centre + s.width / 2);
+
+    if (s.sib)
+        return "Drawn on " + lo + "\u2013" + hi + " MHz like " +
+               s.sib.bssid + ", described on the same channel by an " +
+               "AP that announces both";
+
+    if (s.unsure)
+        return "320-1 or 320-2: the operating class does not say " +
+               "which, drawn dashed on " + lo + "\u2013" + hi + " MHz";
+
+    return "";
+}
+
+/*
+ * A description from before a channel change: the sensor saw the
+ * RNR channel move since (prof.stale), and its primary channel is no
+ * longer the one the RNR gives. Dropped, the entry is announced only
+ * again and may be asked anew; what it said stays as e.moved. Without
+ * the move a mismatch stays a note (sixRnrMismatches).
+ */
+function sixDropMoved(e)
+{
+    if (!e.prof || !e.prof.stale || !e.prof.primary ||
+        e.prof.primary === e.ch)
+        return;
+
+    e.moved = { ch: e.prof.primary, width: e.prof.width, age: e.prof.age };
+    delete e.prof;
+    delete e.net;
 }
 
 function drawSixGraph(ctx, left, right, top, bottom)
 {
-    const spans = sixGhzList.filter(matchesSixFilter)
+    const spans = sixShown().filter(matchesSixFilter)
         .map(e => ({ e: e, s: sixGraphSpan(e) }));
     const fMin = 5925;
-    const fMax = spans.some(x => x.s.centre + x.s.width / 2 > 6425)
+    // Beyond Europe's range only for a place known, not guessed
+    const fMax = spans.some(x => !x.s.unsure &&
+                                 x.s.centre + x.s.width / 2 > 6425)
         ? 7125 : 6425;
 
     const xOf = f => left + (f - fMin) / (fMax - fMin) * (right - left);
@@ -9932,6 +10428,12 @@ function drawSixGraph(ctx, left, right, top, bottom)
     // One height for all, widest first so the narrow ones stay on top
     const y = top + (bottom - top) * 0.35;
 
+    // A guess beyond the range shown is cut at its edge
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, bottom - top + 2);
+    ctx.clip();
+
     spans.sort((a, b) => b.s.width - a.s.width).forEach(({ e, s }) =>
     {
         const xl = xOf(s.centre - s.width / 2);
@@ -9947,14 +10449,45 @@ function drawSixGraph(ctx, left, right, top, bottom)
         ctx.closePath();
 
         ctx.fillStyle = colorForKey(e.bssid, lit ? 0.45 : 0.2);
-        ctx.fill();
+
+        // Punctured, as its description says: those hatched
+        const out = sixPunctured(e, s);
+        let punct = [];
+
+        if (out.length)
+        {
+            const lowest = s.centre - s.width / 2 + 10;
+
+            ctx.save();
+            ctx.clip();
+            punct = fillPunctured(ctx, xl, xr, y, bottom, s.width / 20,
+                                  i => out.includes(lowest + i * 20),
+                                  colorForKey(e.bssid, 0.6),
+                                  colorForKey(e.bssid, 0.95));
+            ctx.restore();
+
+            ctx.beginPath();
+            ctx.moveTo(xl, bottom);
+            ctx.lineTo(xl + shoulder, y);
+            ctx.lineTo(xr - shoulder, y);
+            ctx.lineTo(xr, bottom);
+            ctx.closePath();
+        }
+        else
+            ctx.fill();
+
         ctx.strokeStyle = colorForKey(e.bssid, 0.95);
         ctx.lineWidth = lit ? 2.5 : 1.5;
+        ctx.setLineDash(s.unsure ? [6, 4] : []);
         ctx.stroke();
+        ctx.setLineDash([]);
 
         sixHits.push({ e: e, width: s.width, xl: xl, xr: xr, y: y,
-                       bottom: bottom, x0: 0, x1: 0, y0: 0, y1: 0 });
+                       bottom: bottom, punct: punct,
+                       x0: 0, x1: 0, y0: 0, y1: 0 });
     });
+
+    ctx.restore();
 
     // Labels above, stacked upwards where they would overlap
     const placed = [];
@@ -10665,7 +11198,10 @@ function ssidOutlierNotes(n)
         secRank(n.sec || "Open") < secRank(sec))
         notes.push([red,
             "Weaker security" + of + ": " + escapeHTML(n.sec || "Open") +
-            " here, " + escapeHTML(sec) + " there. A client looking for " +
+            " here, " + escapeHTML(sec) + " there" +
+            pcapLinkLive(peers.find(o => (o.sec || "Open") === sec).bssid,
+                         8) +
+            ". A client looking for " +
             name + " may log in here: an evil twin, or an AP left behind " +
             "with an old setting"]);
     else if (usual(peers.map(o => o.mfpr ? "1" : "0")) === "1" && !n.mfpr)
@@ -10732,7 +11268,12 @@ function networkNotes(n)
 
     // The AP names it otherwise than its Multiple BSSID index does
     if (n.ntx && n.ntxrnr)
-        notes.push([amber, escapeHTML(ntxRnrText(n))]);
+        // The beacons of both: the RNR in one, the index in the other
+        notes.push([amber, escapeHTML(ntxRnrText(n)) +
+                           (snapshotView ? ""
+                            : " (RNR " + tipPcapLink(n.ntxrnr[1], 8) +
+                              ", Multiple BSSID " +
+                              tipPcapLink(n.ntx[0], 8) + ")")]);
 
     // ---- state of the air -------------------------------
 
@@ -10746,7 +11287,9 @@ function networkNotes(n)
             (o.length > 1 ? " and " + (o.length - 1) + " more" : "") +
             " on this channel, another device: a colour collision. " +
             "Stations cannot tell the two BSSs' frames apart by colour, " +
-            "spatial reuse suffers; the APs should pick another colour"]);
+            "spatial reuse suffers; the APs should pick another colour" +
+            // The other one's beacon
+            pcapLinkLive(o[0].bssid, 8)]);
     }
 
     if (n.color && !n.color[1] && n.color[0] === 0)
@@ -10770,11 +11313,31 @@ function networkNotes(n)
             "connect as Wi-Fi 6 on one link without them, no multi-link"]);
     }
 
+    // The beacon with the RNR, and the responses that describe it
     sixRnrMismatches(n).forEach(t =>
-        notes.push([amber, "Not as announced: " + t]));
+        notes.push([amber, "Not as announced: " + t +
+                           (snapshotView ? ""
+                            : " (RNR " + tipPcapLink(n.six.entry.reporter, 8) +
+                              ", description " +
+                              tipPcapLink(n.six.via, n.six.from) + ")")]));
 
     if (sixRnrClass137Text(n))
         notes.push([blue, sixRnrClass137Text(n)]);
+
+    // Off at the same time of day, more than once
+    const sched = absenceSchedule(n);
+
+    if (sched)
+    {
+        const hm = m => String(Math.floor(m / 60)).padStart(2, "0") + ":" +
+                        String(m % 60).padStart(2, "0");
+
+        notes.push([blue,
+            "Switched off on a schedule, it seems: not heard from about " +
+            hm(sched.off) + " to " + hm(sched.on) + ", " + sched.times +
+            " times on different days. A time plan on the AP, or the " +
+            "power to it switched"]);
+    }
 
     if (n.mlrm)
     {
@@ -10837,7 +11400,8 @@ function networkNotes(n)
             "Timestamp 0 in every probe response (" + n.ptsf[0] +
             " seen), while the beacons carry the AP's timer: not as " +
             "802.11 has it, the field holds the TSF timer in probe " +
-            "responses as well. Stations that sync on them get no time"]);
+            "responses as well. Stations that sync on them get no time" +
+            pcapLinkLive(n.bssid, 5)]);
 
     if (beaconsTooFast(n))
         notes.push([amber,
@@ -11122,6 +11686,28 @@ function networkNotes(n)
             " ago: the AP restarted, or at least its radio"]);
     }
 
+
+    // A 6 GHz link's change count rising again and again
+    sixLinkRises(n).forEach(r =>
+        notes.push([amber,
+            "6 GHz link " + r.link + ": change count rose " + r.rises +
+            " times in " + Math.max(1, Math.round(r.span / 60)) + " min. " +
+            "Each rise is a critical update of that link's beacon " +
+            "(EDCA, MU EDCA, HE or EHT operation, channel switch, " +
+            "quiet …), and multi-link clients read its parameters " +
+            "again. Which element changed shows only in the 6 GHz " +
+            "beacon: two Discovery answers after a rise tell"]));
+
+    if (n.annch)
+    {
+        notes.push([amber,
+            "Beacons announce channel " + n.annch + " (" +
+            (5000 + 5 * n.annch) + " MHz) but are heard on channel " +
+            n.channel + " (" + (5000 + 5 * n.channel) + " MHz), shown " +
+            "there. A radio with a frequency converter or one set up " +
+            "by hand does this; clients that go by the beacon look on " +
+            "the wrong channel"]);
+    }
 
     if (n.bi && n.bi !== 100)
     {
@@ -11892,6 +12478,10 @@ function apClockText(n)
  * for Apple devices, not from Apple: a car head unit with
  * wireless CarPlay, say. Its own manufacturer field is used
  * instead, see apMakers().
+ *
+ * Apple's hotspot element (00:17:F2 type 6) is copied by other
+ * phones, so that Apple devices take them for a personal hotspot.
+ * It counts only beside a Broadcom element, see apMakers().
  */
 const VENDOR_COMPAT_TYPES = {
     "00904C": [0x04, 0x33, 0x34],
@@ -11982,6 +12572,30 @@ const CAR_MODULE_OUIS = { "00:54:AF": "AUMOVIO (telematics)",
 // IE, a CarPlay dongle's "arkmicro" / "Linux"
 const ACC_CHIP_MAKERS = { "arkmicro": "Arkmicro" };
 
+// Chips of the phones seen copying Apple's hotspot element
+const HOTSPOT_COPY_CHIPS = ["Qualcomm", "MediaTek", "Unisoc (Spreadtrum)"];
+
+/*
+ * Xiaomi's phones (Redmi and POCO too) copy Apple's hotspot element.
+ * All 12 copies in our captures came with a phone chip's element and
+ * no other type of Apple's; 10 had a Xiaomi model as SSID. A router
+ * set up to copy it normally sends no such chip element. Mi Share
+ * opens an AP of its own, "ap_mishare_cf60".
+ */
+function isXiaomiHotspot(n)
+{
+    if (n.mac)
+        return false;
+
+    const voui = n.voui || [];
+    const apple = voui.filter(([oui]) => oui === "0017F2");
+
+    return /^ap_mishare_/.test(n.ssid || "") ||
+        (apple.length > 0 && apple.every(([, type]) => type === 6) &&
+         voui.some(([oui]) => HOTSPOT_COPY_CHIPS.includes(WIFI_CHIP_OUIS[oui])) &&
+         !voui.some(([oui]) => WIFI_CHIP_OUIS[oui] === "Broadcom"));
+}
+
 // Chip and device makers from the vendor elements, each once
 function apMakers(n)
 {
@@ -12014,6 +12628,12 @@ function apMakers(n)
 
         const chip = WIFI_CHIP_OUIS[oui];
 
+        // Copied by other phones' hotspots, which have other chips;
+        // Apple's without a Broadcom element send more types
+        if (oui === "0017F2" && type === 6 &&
+            !n.voui.some(([o]) => WIFI_CHIP_OUIS[o] === "Broadcom"))
+            continue;
+
         // DD-WRT sends MikroTik's element too, with its radio name
         if (oui === "000C42" && n.vendor !== "Routerboard.com")
             continue;
@@ -12032,6 +12652,8 @@ function apMakers(n)
             list.push(text);
     }
 
+    if (isXiaomiHotspot(n) && !makers.includes("Xiaomi"))
+        makers.push("Xiaomi");
 
     return { chips, makers };
 }
@@ -12853,6 +13475,10 @@ function networkTooltip(n)
               escapeHTML(apNameFor(n.six.via)) +
               (apNameFor(n.six.via) === n.six.via ? "" : " (" + n.six.via + ")") +
               ", link " + n.six.link + ", " + n.six.age + " s ago</span>"
+            : n.absent
+            ? "<br><span style='color:#d0a060'>Absent: not heard for " +
+              timeSpanText(n.age) + ", shown as it was then</span>" +
+              "<br>RSSI " + n.rssi + " dBm when last heard"
             : "<br>RSSI " + n.rssi + " dBm \u00b7 last seen " + n.age +
               " s ago") +
         (n.ntx ? "<br><span class='dim'>Nontransmitted BSSID " +
@@ -13102,7 +13728,9 @@ function networkTooltip(n)
     more.push(["TIME", [
         ["Up", tsfUpText(n)],
         ["Clock", apClockText(n)],
-        ["Zone", n.aptz ? escapeHTML(n.aptz) : ""]
+        ["Zone", n.aptz ? escapeHTML(n.aptz) : ""],
+        ["Absent", absencesText(n)],
+        ["Heard", timelineTipHtml(n)]
     ]]);
 
     // A 6 GHz BSS was never heard: it has descriptions, no frames
@@ -13110,10 +13738,14 @@ function networkTooltip(n)
         [null, n.six
             ? join([n.beacons + " multi-link response" +
                         (n.beacons === 1 ? "" : "s") + " describing it",
-                    "known for " + n.seen + " s"])
+                    "known for " + timeSpanText(n.seen) +
+                        (n.six.via ? " " + tipPcapLink(n.six.via,
+                                                       n.six.from) : "")])
             : join([
             n.beacons + " beacon" + (n.beacons === 1 ? "" : "s"),
-            "known for " + n.seen + " s",
+            "known for " + timeSpanText(n.seen),
+            n.since !== undefined && n.seen - n.since >= 60
+                ? "heard again for " + timeSpanText(n.since) : "",
             (n.pcapb ? "latest beacon held" : "no beacon held") +
                 (n.pcapf ? ", " + n.pcapf + " further frame" +
                            (n.pcapf === 1 ? "" : "s") : "") +
@@ -13364,6 +13996,13 @@ function mldCapText(x, ap)
     if (cap & 0x2000) parts.push("link reconfiguration");
     if (cap & 0x4000) parts.push("aligned TWT");
 
+    // Linux stations send 0 here even when they use every link at
+    // once (ath12k with 5 + 6 GHz both active), so for a station the
+    // field is only a detail, not "one link at a time"
+    if (!ap && mldMaxLinks(x) === 1)
+        parts.push("max simultaneous links 1 (field 0, Linux " +
+                   "stations send 0 even when using every link)");
+
     return parts.join(", ");
 }
 
@@ -13406,6 +14045,310 @@ function mldLinkName(n, link)
     }));
 
     return "link " + link + (six ? " (6 GHz)" : "");
+}
+
+/*
+ * The absences of a BSS ([seconds ago last heard, seconds ago back]),
+ * as times on the sensor's clock: [off, on] epoch seconds. The
+ * browser's clock counts back, so the sensor needs none.
+ */
+function absences(n)
+{
+    const now = Date.now() / 1000;
+
+    return (n.abs || []).map(([off, on]) => [now - off, now - on]);
+}
+
+// "12-07 23:02 – 12-08 06:01", local time of the sensor
+function absenceText([off, on])
+{
+    const t = e => deviceTimeText(Math.round(e)).slice(5, 16);
+    const a = t(off), b = t(on);
+
+    return a + " \u2013 " + (a.slice(0, 5) === b.slice(0, 5) ? b.slice(6) : b);
+}
+
+// ==========================================================
+// Timeline
+// ==========================================================
+
+/*
+ * Which minutes a BSS was heard in, from /api/timeline: per network a
+ * bit per minute over the last 24 h, per channel whether the sweep
+ * listened there. Green heard, red listened to but not heard, grey
+ * neither (another channel swept, BLE mode, before it was first
+ * heard, before the restart). Fetched on its own, not with the poll:
+ * the whole table at most once a minute while the column is shown,
+ * one BSS when its tooltip asks.
+ */
+let timeline = new Map();       // bssid -> {at, n, ch, known, bits, chans}
+let timelineAllAt = 0;
+let timelineLoading = false;
+let timelineImages = new Map();
+let timelineAsked = new Map();  // bssid -> when its tooltip asked
+
+const TIMELINE_COLUMN = 120;    // minutes in the column, 1 px each
+const TIMELINE_STALE  = 60000;
+
+function timelineBytes(text)
+{
+    return Uint8Array.from(atob(text), c => c.charCodeAt(0));
+}
+
+async function loadTimeline(bssid)
+{
+    if (snapshotView || timelineLoading)
+        return;
+
+    timelineLoading = true;
+
+    try
+    {
+        const response = await api("/api/timeline" +
+                                   (bssid ? "?b=" + bssid : ""),
+            { cache: "no-store", signal: timeoutSignal(6000) });
+        const d = await response.json();
+        const at = Date.now();
+
+        // Each network with the channel rows of its own answer: rows of
+        // another minute would not line up
+        const chans = {};
+
+        Object.keys(d.ch || {}).forEach(c => chans[c] = timelineBytes(d.ch[c]));
+
+        if (!bssid)
+            timeline = new Map();
+
+        (d.nets || []).forEach(e => timeline.set(e.b, {
+            at: at, n: d.minutes, ch: e.ch, known: e.known,
+            bits: timelineBytes(e.t), chans: chans }));
+
+        if (!bssid)
+            timelineAllAt = at;
+
+        timelineImages = new Map();
+    }
+    catch (e)
+    {
+        // Older firmware or no answer: the column stays empty
+        if (!bssid)
+            timelineAllAt = Date.now();
+    }
+    finally
+    {
+        timelineLoading = false;
+    }
+
+    // The column follows with the next poll's table; a tooltip open
+    // meanwhile gets its row in place, a pinned one is not redrawn
+    document.querySelectorAll("#tip .tlWait").forEach(el =>
+    {
+        if (timeline.has(el.dataset.b))
+            el.outerHTML = timelineTipText(el.dataset.b);
+    });
+}
+
+function timelineFresh(bssid)
+{
+    const e = timeline.get(bssid);
+
+    return e && Date.now() - e.at < TIMELINE_STALE ? e : null;
+}
+
+// 0 no data, 1 heard, 2 listened to and not heard; oldest first
+function timelineStates(bssid)
+{
+    const e = timeline.get(bssid);
+
+    if (!e)
+        return null;
+
+    const bit = (b, k) => (b[k >> 3] >> (k & 7)) & 1;
+    const rows = Object.keys(e.chans)
+        .filter(c => Number(c) === e.ch ||
+                     (e.ch <= 14 && Number(c) <= 14 &&
+                      Math.abs(Number(c) - e.ch) <= 2))
+        .map(c => e.chans[c]);
+    const out = new Uint8Array(e.n);
+
+    for (let k = 0; k < e.n; k++)
+    {
+        const ago = e.n - 1 - k;
+
+        if (ago > e.known)
+            continue;
+
+        if (bit(e.bits, k))
+            out[k] = 1;
+        // The minute under way is not over yet
+        else if (ago > 0 && rows.some(r => bit(r, k)))
+            out[k] = 2;
+    }
+
+    return out;
+}
+
+// Minutes listened to and not heard among the last span
+function timelineMissed(bssid, span)
+{
+    const st = timelineStates(bssid);
+
+    return st ? st.slice(-span).filter(x => x === 2).length : -1;
+}
+
+function timelineImage(bssid, span)
+{
+    const key = bssid + "|" + span;
+
+    if (timelineImages.has(key))
+        return timelineImages.get(key);
+
+    const st = timelineStates(bssid);
+
+    if (!st)
+        return null;
+
+    const canvas = document.createElement("canvas");
+
+    canvas.width  = span;
+    canvas.height = 1;
+
+    const ctx = canvas.getContext("2d");
+    const colours = ["#3a3a3a", "#3cb44b", "#d0453a"];
+    const part = st.slice(-span);
+
+    part.forEach((x, k) =>
+    {
+        ctx.fillStyle = colours[x];
+        ctx.fillRect(k + span - part.length, 0, 1, 1);
+    });
+
+    const url = canvas.toDataURL();
+
+    timelineImages.set(key, url);
+
+    return url;
+}
+
+function timelineCellHtml(n)
+{
+    if (snapshotView)
+        return "<span class='dim'>-</span>";
+
+    if (Date.now() - timelineAllAt > TIMELINE_STALE)
+        setTimeout(() => loadTimeline(), 0);
+
+    const url = timelineImage(n.bssid, TIMELINE_COLUMN);
+
+    return url
+        ? "<img class='tlBar' alt='' src='" + url + "'>"
+        : "<span class='dim'>-</span>";
+}
+
+// The TIME row of the tooltip: the last 24 h and what they add up to
+function timelineTipHtml(n)
+{
+    if (snapshotView || n.six)
+        return "";
+
+    const e = timelineFresh(n.bssid);
+
+    if (!e)
+    {
+        // Once a minute at most, also when the answer lacks it
+        if (!(Date.now() - (timelineAsked.get(n.bssid) || 0) < TIMELINE_STALE))
+        {
+            timelineAsked.set(n.bssid, Date.now());
+            setTimeout(() => loadTimeline(n.bssid), 0);
+        }
+
+        return timeline.has(n.bssid)
+            ? timelineTipText(n.bssid)
+            : "<span class='dim tlWait' data-b='" + n.bssid +
+              "'>loading…</span>";
+    }
+
+    return timelineTipText(n.bssid);
+}
+
+function timelineTipText(bssid)
+{
+    const st = timelineStates(bssid);
+    const heard  = st.filter(x => x === 1).length;
+    const missed = st.filter(x => x === 2).length;
+
+    return "<img class='tlBar day' alt='' src='" +
+           timelineImage(bssid, st.length) + "'><br>" +
+           "last 24 h: heard in " + heard + " min, not heard in " +
+           missed + " min the sweep listened " +
+           "<span class='dim'>(grey: no data)</span>";
+}
+
+function absencesText(n)
+{
+    const list = absences(n);
+
+    return list.length
+        ? list.map(absenceText).join(", ") +
+          " <span class='dim'>(not heard 5 min or longer)</span>"
+        : "";
+}
+
+/*
+ * Off at the same time of day more than once: [off, on] minutes of
+ * the day of the latest absence and how many absences on other days
+ * match it within 15 min at both ends, or null
+ */
+function absenceSchedule(n)
+{
+    const list = absences(n);
+
+    if (list.length < 2)
+        return null;
+
+    const min = e => { const t = deviceTimeText(Math.round(e));
+                       return Number(t.slice(11, 13)) * 60 +
+                              Number(t.slice(14, 16)); };
+    const day = e => deviceTimeText(Math.round(e)).slice(0, 10);
+    const near = (a, b) => Math.min(Math.abs(a - b),
+                                    1440 - Math.abs(a - b)) <= 15;
+
+    const last = list[list.length - 1];
+    const same = list.filter(x => near(min(x[0]), min(last[0])) &&
+                                  near(min(x[1]), min(last[1])));
+    const days = new Set(same.map(x => day(x[0])));
+
+    return days.size >= 2
+        ? { off: min(last[0]), on: min(last[1]), times: same.length }
+        : null;
+}
+
+/*
+ * Seconds as 42 s, 9 min 40 s, 2 h 5 min or 3 d 4 h; short leaves
+ * out the second unit (9 min), for a table column
+ */
+function timeSpanText(s, short)
+{
+    if (!(s >= 60))
+        return s + " s";
+
+    const u = s < 3600 ? [Math.floor(s / 60), "min", s % 60, "s"]
+            : s < 86400 ? [Math.floor(s / 3600), "h",
+                           Math.floor(s % 3600 / 60), "min"]
+            : [Math.floor(s / 86400), "d", Math.floor(s % 86400 / 3600), "h"];
+
+    return u[0] + " " + u[1] + (!short && u[2] ? " " + u[2] + " " + u[3]
+                                               : "");
+}
+
+/*
+ * The Age column: seconds while a BSS is live (it ages out after
+ * 120 s); from four digits on, an absent one's, in the unit of Known
+ * (17 min, 3 h, 2 d)
+ */
+function ageCellText(s)
+{
+    return s >= 1000 ? timeSpanText(s, true) : s + " s";
 }
 
 // 900 ms, 3.2 s, 9 min 40 s, 2 h 5 min
@@ -13552,9 +14495,10 @@ function mloLinkText(l)
 /*
  * Link pairs that cannot send on one while receiving on the other
  * (NSTR), by band: "5 + 6 GHz". A bit for a link no profile
- * describes is the association link.
+ * describes is the association link. Several links, none flagged
+ * and no EMLSR: every pair sends and receives at once (STR).
  */
-function nstrText(links)
+function nstrText(links, c)
 {
     const pairs = [];
 
@@ -13578,9 +14522,12 @@ function nstrText(links)
         }
     });
 
-    return pairs.length
-        ? pairs.join(", ") + ", not sending on one while receiving " +
-          "on the other"
+    if (pairs.length)
+        return pairs.join(", ") + ", not sending on one while " +
+               "receiving on the other";
+
+    return c && links.length > 1 && !(c.eml & 1)
+        ? "none, all link pairs STR"
         : "";
 }
 
@@ -14319,7 +15266,7 @@ function clientTooltip(c, snapshot = false)
 
         html += tipSection("MULTI-LINK", [
             ["Non-AP MLD", c.mld +
-                linksAtOnceText(c)],
+                (mldMaxLinks(c) > 1 ? linksAtOnceText(c) : "")],
             // The same device associated before or after under other
             // link addresses, tied together by the MLD address
             ["Same device", (mldAddressOf[c.mld] || [])
@@ -14332,7 +15279,7 @@ function clientTooltip(c, snapshot = false)
             links
                 ? ["Links", links.map(mloLinkText).join("<br>")]
                 : ["Requested", ids.length ? "links " + ids.join(", ") : ""],
-            links ? ["NSTR", nstrText(links)]
+            links ? ["NSTR", nstrText(links, c)]
                   : ["Addresses", (c.mlomacs || [])
                         .map(l => "link " + l.link + " " + l.mac).join(", ")],
             ["EML", emlText(c)],
@@ -14531,10 +15478,15 @@ function stationNotes(c, snapshot)
     const notes = (c.unk || []).map((code, i) =>
         ["#e070c0", unknownElementText(c, i)]);
 
+    // The frames a note goes by, not in a snapshot: the live buffers
+    // hold other ones
+    const link = (addr, st) => snapshot ? "" : pcapLinkLive(addr, st);
+
     const pingPong = pingPongText(c);
 
+    // Its (re)association requests, the switches between the two
     if (pingPong)
-        notes.push(["#c8a050", escapeHTML(pingPong)]);
+        notes.push(["#c8a050", escapeHTML(pingPong) + link(c.mac, "0,2")]);
 
     if (c.status > 0)
     {
@@ -14543,7 +15495,9 @@ function stationNotes(c, snapshot)
         notes.push(["#c8a050", "Last association rejected by " +
                     escapeHTML(apNameFor(c.statusbss)) + ": " +
                     assocStatusText(c.status) + " (" + c.status + ")" +
-                    (hint ? "; " + hint : "")]);
+                    (hint ? "; " + hint : "") +
+                    // That AP's (re)association responses
+                    link(c.statusbss, "1,3")]);
     }
 
     if (mldGivesAway(c))
@@ -14563,7 +15517,9 @@ function stationNotes(c, snapshot)
                     "in its authentication and association request: the " +
                     "randomisation hides nothing" +
                     (probing ? "; it also probes under it, see that entry"
-                             : "")]);
+                             : "") +
+                    // Its authentication and (re)association requests
+                    link(c.mac, "0,2,11")]);
     }
 
     if (!snapshot && probeRate(c) >= 20 && !c.assoc)
@@ -14699,13 +15655,14 @@ function stretchChannels(f0, f1)
 
 
 /*
- * How long the stretch has been at 40 % or more and its load average,
- * from what the sensor counts per BSS: the stretch is the busiest
- * reporter at each moment, so its time is at least that of the
- * reporter over the limit longest, and each of its averages is the
- * highest of the reporters'. Firmware before it sends neither.
+ * How long the stretch has been at 40 % or more, its value now and its
+ * load average, from what the sensor counts per BSS: the stretch is
+ * the busiest reporter at each moment, so its time is at least that of
+ * the reporter over the limit longest, and each of its averages is the
+ * highest of the reporters'. Firmware before it sends neither. The
+ * time is plain, the loads carry the colour of the hatch.
  */
-function stretchLoadText(nets)
+function stretchLoadText(nets, util, upTo)
 {
     const over = nets.filter(n => n.uover !== undefined)
                      .sort((a, b) => b.uover - a.uover)[0];
@@ -14717,18 +15674,28 @@ function stretchLoadText(nets)
     if (over)
         html += "At 40 % or more for " +
                 (nets.length > 1 ? "at least " : "") +
-                "<span style='color:" + loadOverColour(over) + "'>" +
-                loadOverDuration(over.uover) + "</span><br>";
+                loadOverDuration(over.uover) + "<br>";
 
     if (avgs.length)
-        html += "<span title='channel utilisation averaged over 1, 5 " +
+        html += "Actual " + (upTo ? "up to " : "") + loadValueHTML(util) +
+                " %, <span title='channel utilisation averaged over 1, 5 " +
                 "and 15 minutes like the Linux load average; with more " +
                 "than one reporter the highest of each'>Load average " +
-                [0, 1, 2].map(i => Math.max(...avgs.map(n => n.uavg[i])))
+                [0, 1, 2].map(i => loadValueHTML(
+                              Math.max(...avgs.map(n => n.uavg[i]))))
                          .join(", ") +
                 " %</span> <span class='dim'>(1, 5, 15 min)</span><br>";
 
     return html;
+}
+
+// A load in the colour of the hatch: amber from 40 %, red from 70 %
+function loadValueHTML(v)
+{
+    return v >= 40
+        ? "<span style='color:" + loadOverColour({ util: v }) + "'>" + v +
+          "</span>"
+        : String(v);
 }
 
 /*
@@ -14740,11 +15707,14 @@ function reporterLoadLine(n)
     const parts = [];
 
     if (n.uover !== undefined)
-        parts.push("<span style='color:" + loadOverColour(n) + "'>\u2265 40 % " +
-                   "for " + loadOverDuration(n.uover) + "</span>");
+        parts.push("\u2265 40 % for " + loadOverDuration(n.uover));
 
     if (Array.isArray(n.uavg) && n.uavg.length === 3)
-        parts.push("<span class='dim'>avg " + n.uavg.join(", ") + "</span>");
+        parts.push("<span class='dim'>avg </span>" +
+                   n.uavg.map(v => v >= 40 ? loadValueHTML(v)
+                                           : "<span class='dim'>" + v +
+                                             "</span>")
+                         .join("<span class='dim'>, </span>"));
 
     return parts.length
         ? "<div style='margin:0 0 2px 1.2em;white-space:nowrap'>" +
@@ -14764,12 +15734,13 @@ function loadTooltip(r)
         " %</b>" + (where ? " on " + where : "") + "<br>" +
         "Busiest reporter over this stretch of spectrum.<br>";
 
-    html += stretchLoadText(r.nets);
+    html += stretchLoadText(r.nets, r.util, !!r.parts);
 
     // Parts with another busiest reporter, lowest frequency first
     if (r.parts)
         html += r.parts.map(p => stretchChannels(p.f0, p.f1) + ": " +
-                            p.util + " %").join(", ") + "<br>";
+                            loadValueHTML(p.util) + " %").join(", ") +
+                "<br>";
 
     html += "<br>";
 
@@ -14780,7 +15751,8 @@ function loadTooltip(r)
         {
             html +=
                 escapeHTML(n.ssid || "<hidden>") + " " +
-                escapeHTML(n.bssid) + ": " + n.util + " % (channel " +
+                escapeHTML(n.bssid) + ": " + loadValueHTML(n.util) +
+                " % (channel " +
                 n.channel + ", " + widthText(n) +
                 (xloadPlausible(n) ? "; " + secondaryBusyText(n) : "") +
                 ")<br>" + reporterLoadLine(n);
@@ -14872,7 +15844,7 @@ function setupNetworkGraphEvents()
             );
 
             if (load)
-                showTip(loadTooltip(load), ev.clientX, ev.clientY);
+                showTip(loadTooltip(load), ev.clientX, ev.clientY, "click");
             else
                 hideTip();
 
@@ -14917,6 +15889,13 @@ function setupNetworkGraphEvents()
         if (n && lastPointerType === "mouse")
             pinTip(withScanButton(graphTooltip(n, ev), n.channel, true),
                    ev.clientX, ev.clientY);
+
+        // The airtime hatch: its tooltip kept as well
+        const load = !n && loadAt(ev.clientX - rect.left,
+                                  ev.clientY - rect.top);
+
+        if (load && lastPointerType === "mouse")
+            pinTip(loadTooltip(load), ev.clientX, ev.clientY);
     });
 
     canvas.addEventListener("mouseleave", () =>
@@ -15316,7 +16295,7 @@ function bleMatches(d)
         return true;
 
     const terms =
-        bleFilterText.toLowerCase().split(/\s+/).filter(t => t);
+        filterTerms(bleFilterText);
 
     const haystack = [
         d.addr, d.name, d.type, d.svc,
@@ -16349,7 +17328,13 @@ const columns = [
     { key: "caps",      label: "Capabilities", type: "str", width: 120 },
     { key: "clients",   label: "Stations", type: "num", width: 76 },
     { key: "rssi",      label: "RSSI",     type: "num", width: 76 },
-    { key: "age",       label: "Age",      type: "num", width: 54 }
+    { key: "seen",      label: "Known",    type: "num", width: 70,
+      hidden: true },
+    { key: "since",     label: "Seen for", type: "num", width: 76,
+      hidden: true },
+    { key: "age",       label: "Age",      type: "num", width: 60 },
+    { key: "tl",        label: "Timeline 2h", type: "num", width: 132,
+      hidden: true }
 ];
 
 
@@ -16449,9 +17434,8 @@ function srText(n)
 // " (Office)": who on the same channel uses an SRG colour
 function srgHeardText(n, colour)
 {
-    const names = [...new Set(networks
-        .filter(o => o.bssid !== n.bssid && o.channel === n.channel &&
-                     o.color && o.color[0] === colour)
+    const names = [...new Set(sameChannelNets(n)
+        .filter(o => o.color && o.color[0] === colour)
         .map(o => o.ssid || o.bssid))];
 
     return names.length ? " (" + names.slice(0, 2).join(", ") +
@@ -16601,6 +17585,9 @@ function apCapsText(n)
 
 function cellValue(n, key)
 {
+    if (key === "tl")
+        return timelineMissed(n.bssid, TIMELINE_COLUMN);
+
     if (key === "band")
         return n.six ? "6" : isBand24(n.channel) ? "2.4" : "5";
 
@@ -16738,7 +17725,16 @@ function cellText(n, key)
         return n.six ? "-" : n.rssi + " dBm";
 
     if (key === "age")
-        return tableAge("net|" + n.bssid, n.age) + " s";
+        return ageCellText(tableAge("net|" + n.bssid, n.age));
+
+    if (key === "seen")
+        return timeSpanText(tableAge("netseen|" + n.bssid, n.seen), true);
+
+    // Older firmware sends no since: as long as known
+    if (key === "since")
+        return timeSpanText(tableAge("netsince|" + n.bssid,
+                                     n.since !== undefined ? n.since : n.seen),
+                            true);
 
     if (key === "clients")
         return n.sta >= 0 ? (n.clients + " (" + n.sta + ")") : n.clients;
@@ -16843,6 +17839,43 @@ function configChangeSection(n)
         " notify about changes</label>";
 
     return "<div class='tipSec'>CHANGES" + notify + "</div>" + tipRows(rows);
+}
+
+/*
+ * The 6 GHz links whose BSS Parameters Change Count (RNR) rose at
+ * least three times within the last hour, from the changes kept:
+ * [{link, rises, span seconds}]
+ */
+function sixLinkRises(n)
+{
+    if (!n.cfgch)
+        return [];
+
+    const fromBell = snapshotView ? [] : cfgList.changes
+        .filter(c => c[2] === n.bssid)
+        .map(c => [c[1], c[4], c[5], c[6]]);
+
+    const list = fromBell.length > n.cfgch.length ? fromBell : n.cfgch;
+    const links = {};
+
+    list.forEach(([ago, what, from, to]) =>
+    {
+        const a = what === "6 GHz link parameters" &&
+                  /^link (\d+): (\d+)$/.exec(from);
+        const b = a && /^link (\d+): (\d+)$/.exec(to);
+
+        if (!b || a[1] !== b[1] || ago > 3600)
+            return;
+
+        const l = links[a[1]] || (links[a[1]] = { link: +a[1], rises: 0,
+                                                  span: 0 });
+
+        // Counted modulo 256, by its own steps
+        l.rises += (+b[2] - +a[2] + 256) % 256;
+        l.span   = Math.max(l.span, ago);
+    });
+
+    return Object.values(links).filter(l => l.rises >= 3);
 }
 
 function configChangeRows(n)
@@ -17038,6 +18071,7 @@ function sixRowHtml(e)
         td(n ? cell("clients") : "-") +
         td(sixReporterCell(e)) +
         td("") +
+        td("") +
         td((n ? noteBadges(n) : "") +
            (sixDisabled(e)
                ? " <span class='sixDisabled' title='" +
@@ -17136,10 +18170,16 @@ let mlProbeLast = null;
  */
 function sixDiscoveryButton(e)
 {
+    // No AP announces it any more: nobody to ask
+    if (e.absent)
+        return " <button class='small sixDiscover' disabled title='Absent: " +
+               "no AP announces it any more, so there is none to ask'>" +
+               "absent</button>";
+
     const list = sixProbeCandidates(e);
     const p = sixProbes[e.bssid];
     const fresh = e.prof && !e.prof.stale;
-    const waiting = p && Date.now() - p.at < 6000;
+    const waiting = p && !fresh && Date.now() - p.at < 6000;
     const noAnswer = p && !waiting && !fresh;
     const ap = list.length ? list[(p ? p.next : 0) % list.length] : null;
     const mlds = sixAnnouncingMlds(e);
@@ -17254,7 +18294,7 @@ function updateSixTable()
 
     tbody.innerHTML = "";
 
-    const all = sixGhzList.slice();
+    const all = sixShown().slice();
     const list = all.filter(matchesSixFilter);
 
     list.sort((a, b) => a.ch - b.ch);
@@ -17265,8 +18305,11 @@ function updateSixTable()
 
         tr.innerHTML = sixRowHtml(e);
 
+        tickCell(tr.cells[tr.cells.length - 3],
+                 () => timeSpanText(tableAge("sixseen|" + sixAgeKey(e),
+                                             e.seen), true));
         tickCell(tr.cells[tr.cells.length - 2],
-                 () => tableAge(sixAgeKey(e), e.age) + " s");
+                 () => ageCellText(tableAge(sixAgeKey(e), e.age)));
 
         // Over the Discovery button its own title shows, not the
         // BSS tooltip on top of it
@@ -17296,8 +18339,11 @@ function updateSixTable()
         tbody.appendChild(tr);
     });
 
-    document.getElementById("sixInfo").innerText =
-        list.length < all.length
+    document.getElementById("sixInfo").innerText = showAbsent
+        ? (list.length < all.length ? list.length + " of " + all.length
+                                    : list.length) +
+          " absent, no longer announced, as last announced"
+        : list.length < all.length
             ? list.length + " of " + all.length + " BSS announced out of " +
               "band match the filter"
         : list.length
@@ -17313,8 +18359,8 @@ function updateSixTable()
 /*
  * The APs that announce a 6 GHz BSS, often one per band of the same
  * device: from the network table while one is there, else from what
- * the entry kept of it, since the table ages out after a minute
- * (sooner when it is full) and the 6 GHz list after two. Firmware
+ * the entry kept of it, since the table ages out after two minutes
+ * (sooner when it is full), the 6 GHz list as well. Firmware
  * before 3.1.15 sends only the last one (reporter, repssid, repch),
  * before 1.72.1 only its address. 2.4 GHz first, then by channel.
  */
@@ -17609,10 +18655,25 @@ function sixTooltip(e)
     let html =
         "<b>" + escapeHTML(e.ssid || "unknown SSID") + "</b><br>" +
         e.bssid + "<br>" +
+        (e.absent
+            ? "<span style='color:#d0a060'>Absent: not announced for " +
+              timeSpanText(e.age) + ", shown as it was then</span><br>"
+            : "") +
         "6 GHz channel " + e.ch + " | " + e.freq + " MHz" +
         (widths.length ? " | " + widths.join(" or ") + " MHz wide"
          : e.width ? " | " + e.width + " MHz wide" : "") + "<br>" +
         "Operating class " + e.opclass + "<br>";
+
+    const span = sixSpanText(e);
+
+    if (span)
+        html += "<span class='dim'>" + span + "</span><br>";
+
+    if (e.moved)
+        html += "<span class='dim'>Described on ch " + e.moved.ch +
+                (e.moved.width ? " (" + e.moved.width + " MHz)" : "") +
+                " " + e.moved.age + " s ago, before a channel change: " +
+                "out of date</span><br>";
 
     if (e.psd !== 127)
         html += "Transmit PSD: " + (e.psd / 2) + " dBm/MHz<br>";
@@ -17688,18 +18749,31 @@ function sixTooltip(e)
 // The capture of a BSS or station from its tooltip's CAPTURE, the
 // same file as the table row's link; clickable once the tooltip is
 // kept open
-function tipPcapLink(addr)
+// A note's link to the frames it goes by; none in a snapshot, the
+// live buffers hold other ones
+function pcapLinkLive(addr, subtype)
+{
+    return snapshotView ? "" : " " + tipPcapLink(addr, subtype);
+}
+
+// subtype: only those management frames, e.g. 5 the probe
+// responses, "0,2" association and reassociation requests
+function tipPcapLink(addr, subtype)
 {
     return "<a class='dl' target='_blank' " +
            "onclick='return apiLink(event, this)' " +
-           "href='/api/pcap?ta=" + addr + "'>[pcap]</a>";
+           "href='/api/pcap?ta=" + addr +
+           (subtype !== undefined ? "&st=" + subtype : "") +
+           "'>[pcap]</a>";
 }
 
 // The cells of a network's row: the chosen columns, notes, pcap
 function networkRowHtml(n)
 {
     return shownColumns("networks", columns).map(c =>
-            "<td>" + escapeHTML(String(cellText(n, c.key))) + "</td>"
+            "<td>" + (c.key === "tl"
+                ? timelineCellHtml(n)
+                : escapeHTML(String(cellText(n, c.key)))) + "</td>"
         ).join("") +
         "<td>" + noteBadges(n) + "</td>" +
         "<td>" +
@@ -17723,8 +18797,10 @@ function updateNetworkTable()
             ? { key: "notes", type: "num" }
             : columns.find(c => c.key === sortKey);
 
-    // The table follows the graph's band button as well
-    const list = filteredNetworks().filter(inShownBand);
+    // The table follows the graph's band button as well; in the
+    // Absent view the absent networks instead
+    const list = showAbsent ? shownAbsent()
+                            : filteredNetworks().filter(inShownBand);
 
     list.sort((a, b) =>
     {
@@ -17750,10 +18826,17 @@ function updateNetworkTable()
 
         tr.dataset.bssid = n.bssid;
 
+        if (n.absent)
+            tr.classList.add("absentRow");
+
         tr.innerHTML = networkRowHtml(n);
 
         tickAgeCell(tr, shownColumns("networks", columns),
                     () => cellText(n, "age"));
+        tickAgeCell(tr, shownColumns("networks", columns),
+                    () => cellText(n, "seen"), "seen");
+        tickAgeCell(tr, shownColumns("networks", columns),
+                    () => cellText(n, "since"), "since");
 
         tr.addEventListener("mouseenter", ev =>
         {
@@ -17796,13 +18879,38 @@ function updateNetworkTable()
           "one ages out'>" + networks.length + "</span>"
         : String(networks.length);
 
+    // In the Absent view one count, from the list it loaded
+    const absentAll = absentNetworks.filter(n =>
+        !networks.some(o => o.bssid === n.bssid)).length;
+
     info.innerHTML =
-        (list.length === networks.length
-            ? total + " networks"
-            : list.length + " of " + total + " networks " +
-              (band ? "shown, " + (band === "24" ? "2.4" : "5") +
-                      " GHz only" : "match")) +
-        (cap ? ", " + cap + " slots" : "");
+        (showAbsent
+            ? (absentLoading && !absentNetworks.length
+                ? "loading the absent networks\u2026"
+                : (list.length === absentAll ? absentAll
+                   : list.length + " of " + absentAll) +
+                  " absent networks" +
+                  (list.length === absentAll ? "" : band
+                      ? " shown, " + (band === "24" ? "2.4" : "5") +
+                        " GHz only" : " match"))
+            : (list.length === networks.length
+                ? total + " networks"
+                : list.length + " of " + total + " networks " +
+                  (band ? "shown, " + (band === "24" ? "2.4" : "5") +
+                          " GHz only" : "match")) +
+              (absentCount ? ", " + absentCount + " absent" : "")) +
+        (cap ? ", " + cap + " slots" : "") +
+        (absentMissing && filterText === absentMissing
+            ? "<br><span style='color:#d0a060'>" + absentMissing +
+              " is no longer held: its slot went to another network</span>"
+            : "");
+
+    const btn = document.getElementById("absentBtn");
+
+    btn.classList.toggle("on", showAbsent);
+    btn.innerText = showAbsent ? "Back to live"
+                  : "Absent" + (absentCount ? " (" + absentCount + ")" : "");
+    btn.disabled = !!snapshotView;
 }
 
 
@@ -18110,7 +19218,7 @@ function stationMatches(c)
         return true;
 
     const terms =
-        stationFilterText.toLowerCase().split(/\s+/).filter(t => t);
+        filterTerms(stationFilterText);
 
     const m = apMakers(c);
 
@@ -18162,11 +19270,12 @@ function stationMatches(c)
         c.wpsname ? "wps device " + c.wpsname : "",
         c.wpsdev ? "wps " + wpsDeviceText(c) : "",
         c.acc ? "apple accessory carplay headunit " + appleAccText(c) : "",
-        stationNotes(c, false).map(x => x[1]).join(" "),
+        stationNotes(c, false).map(x => x[1].replace(/<[^>]*>/g, "")).join(" "),
         awdlOf(c) ? "awdl apple " + awdlClassText(awdlOf(c).cls) : ""
     ].join(" ").toLowerCase();
 
-    return terms.every(t => termMatches(t, c, haystack, STATION_FILTER_KEYS));
+    return terms.every(t => termMatches(t, c, haystack, STATION_FILTER_KEYS) ||
+                            inTooltipText(t, c, clientTooltip));
 }
 
 
@@ -18485,19 +19594,31 @@ async function updateNetworks()
         const result = await response.json();
 
         networks = result.networks.map(fixP2pListen);
+        absentCount = result.absent || 0;
         sixGhzList = result.sixghz || [];
         mlProbeLast = result.mlprobe || null;
 
         // A 6 GHz BSS parsed from a Multi-Link probe response: a
         // network of its own, with what the response said beside it
+        sixGhzList.forEach(sixDropMoved);
         sixGhzList.forEach(e =>
         {
             if (e.net)
                 e.net.six = Object.assign({ ch: e.ch, entry: e }, e.prof);
         });
 
-        networks.forEach(n => tickAnchor("net|" + n.bssid, n.age));
-        sixGhzList.forEach(e => tickAnchor(sixAgeKey(e), e.age));
+        networks.forEach(n =>
+        {
+            tickAnchor("net|" + n.bssid, n.age);
+            tickAnchor("netseen|" + n.bssid, n.seen);
+            tickAnchor("netsince|" + n.bssid,
+                       n.since !== undefined ? n.since : n.seen);
+        });
+        sixGhzList.forEach(e =>
+        {
+            tickAnchor(sixAgeKey(e), e.age);
+            tickAnchor("sixseen|" + sixAgeKey(e), e.seen);
+        });
 
         rememberApNames();
 
@@ -18507,11 +19628,114 @@ async function updateNetworks()
         drawNetworkGraph();
 
         highlightTableRow();
+
+        if (showAbsent && Date.now() - absentLoadedAt > 10000)
+            loadAbsent();
     }
     catch (e)
     {
         console.log(e);
     }
+}
+
+// The absent networks, for the table below the live ones
+async function loadAbsent()
+{
+    // A snapshot would answer with its live networks
+    if (snapshotView)
+        return;
+
+    absentLoadedAt = Date.now();
+    absentLoading = true;
+
+    try
+    {
+        const response = await api("/api/networks?absent=1",
+            { cache: "no-store", signal: timeoutSignal(4000) });
+        const result = await response.json();
+
+        absentNetworks = result.networks.map(fixP2pListen)
+            .map(n => Object.assign(n, { absent: true }));
+
+        // The 6 GHz entries no longer announced, as the live ones are
+        // read; a described one's network absent as well
+        absentSix = (result.sixghz || [])
+            .map(e => Object.assign(e, { absent: true }));
+        absentSix.forEach(sixDropMoved);
+        absentSix.forEach(e =>
+        {
+            if (e.net)
+            {
+                e.net.six = Object.assign({ ch: e.ch, entry: e }, e.prof);
+                e.net.absent = true;
+                e.net.age = e.age;
+            }
+        });
+    }
+    catch (e)
+    {
+        console.log(e);
+    }
+
+    absentLoading = false;
+
+    updateNetworkTable();
+    updateSixTable();
+    drawNetworkGraph();
+}
+
+// The 6 GHz entries to show: in the Absent view the absent ones, not
+// announced again meanwhile
+function sixShown()
+{
+    if (!showAbsent)
+        return sixGhzList;
+
+    const live = new Set(sixGhzList.map(e => e.bssid));
+
+    return absentSix.filter(e => !live.has(e.bssid));
+}
+
+/*
+ * The Absent view: graph and table show the absent networks only, as
+ * last heard; the button and a second click go back to live
+ */
+function setAbsentShown(on)
+{
+    showAbsent = on;
+
+    if (!on)
+    {
+        absentNetworks = [];
+        absentSix = [];
+    }
+
+    updateNetworkTable();
+    updateSixTable();
+    drawNetworkGraph();
+
+    return on ? loadAbsent() : Promise.resolve();
+}
+
+function toggleAbsent()
+{
+    absentMissing = null;
+
+    return setAbsentShown(!showAbsent);
+}
+
+window.toggleAbsent = toggleAbsent;
+
+// The absent ones shown: not back in the table meanwhile
+function shownAbsent()
+{
+    if (!showAbsent)
+        return [];
+
+    const live = new Set(networks.map(n => n.bssid));
+
+    return absentNetworks.filter(n => !live.has(n.bssid) &&
+                                      matchesFilter(n) && inShownBand(n));
 }
 
 
@@ -19761,17 +20985,28 @@ const STATIC_COLUMN_TABLES = {
     alloc:   "allocTable"
 };
 
+// Hidden at first: the heads marked data-hidden
+function defaultHiddenColumns(table)
+{
+    const el = document.getElementById(STATIC_COLUMN_TABLES[table]);
+    const t = el && el.closest("table");
+
+    return t ? [...t.querySelectorAll("thead tr:first-child th")]
+        .map((th, i) => th.hasAttribute("data-hidden") ? i : -1)
+        .filter(i => i >= 0) : [];
+}
+
 function hiddenColumns(table)
 {
     try
     {
         const v = JSON.parse(localStorage.getItem(COLUMN_KEY + table));
 
-        return Array.isArray(v) ? v : [];
+        return Array.isArray(v) ? v : defaultHiddenColumns(table);
     }
     catch (e)
     {
-        return [];
+        return defaultHiddenColumns(table);
     }
 }
 
@@ -19811,11 +21046,12 @@ function fillStaticColumnPanel(table, tableEl, panel)
     panel.querySelector(".colWidths").onclick = () =>
         resetColumnWidths(tableEl);
 
+    // null: the default again; an empty list shows every column
     const save = list =>
     {
         try
         {
-            if (list.length)
+            if (list)
                 localStorage.setItem(COLUMN_KEY + table, JSON.stringify(list));
             else
                 localStorage.removeItem(COLUMN_KEY + table);
@@ -19833,11 +21069,11 @@ function fillStaticColumnPanel(table, tableEl, panel)
         const off = [...panel.querySelectorAll("input:not(:checked)")]
             .map(i => Number(i.value));
 
-        // One column at least
-        save(off.length < heads.length ? off : []);
+        // One column at least, else the default
+        save(off.length < heads.length ? off : null);
     };
 
-    panel.querySelector(".colDefault").onclick = () => save([]);
+    panel.querySelector(".colDefault").onclick = () => save(null);
 }
 
 
@@ -20190,9 +21426,9 @@ function setBtCompanies(on)
 window.setBtCompanies = setBtCompanies;
 
 
-function tickAgeCell(tr, columns, text)
+function tickAgeCell(tr, columns, text, key = "age")
 {
-    const i = columns.findIndex(c => c.key === "age");
+    const i = columns.findIndex(c => c.key === key);
 
     if (i >= 0 && tr.cells[i])
         tickCell(tr.cells[i], text);
@@ -20343,8 +21579,9 @@ function showOta(o)
 {
     document.getElementById("otaInfo").innerText = otaInfoText(o);
 
-    // A build without OTA has no "ota" at all
-    document.getElementById("otaControls").style.display = o ? "" : "none";
+    // A build without OTA has no "ota" at all: no upload, the rest stays
+    for (const id of ["otaUpdateLabel", "otaUpdateRow"])
+        document.getElementById(id).style.display = o ? "" : "none";
 
     const back = document.getElementById("otaRollback");
 
@@ -20352,9 +21589,40 @@ function showOta(o)
     back.innerText = "Back to v" + ((o && o.prev) || "?");
 }
 
+/*
+ * keep and pcap for /api/reboot and /api/ota: whether the sensor
+ * saves its data before the restart, see "keep data" in Settings ->
+ * System. Firmware before 3.3.28 ignores both.
+ */
+function keepQuery()
+{
+    const keep = document.getElementById("keepData");
+    const pcap = document.getElementById("keepPcap");
+
+    if (keep && !keep.checked)
+        return "keep=0";
+
+    return "keep=1" + (pcap && pcap.checked ? "&pcap=1" : "");
+}
+
+// "restarting", or what the sensor does first
+function restartText()
+{
+    const keep = document.getElementById("keepData");
+
+    return keep && keep.checked ? "saving data, restarting" : "restarting";
+}
+
 function otaStatus(text)
 {
-    document.getElementById("otaStatus").innerText = text;
+    const status = document.getElementById("otaStatus");
+
+    status.innerText = text;
+
+    // On a phone it sits below the buttons, out of sight while
+    // uploading
+    if (text && uiPage === "settings" && window.innerWidth <= 700)
+        status.scrollIntoView({ block: "nearest" });
 }
 
 // Polls until the sensor answers with the expected version
@@ -20459,7 +21727,7 @@ function uploadFirmware(given)
             return;
         }
 
-        otaStatus("v" + answer.version + " written, restarting");
+        otaStatus("v" + answer.version + " written, " + restartText());
         setTimeout(() => waitForFirmware(answer.version, Date.now()), 3000);
     };
 
@@ -20469,7 +21737,7 @@ function uploadFirmware(given)
         otaStatus("upload failed, connection lost");
     };
 
-    xhr.open("POST", "/api/ota");
+    xhr.open("POST", "/api/ota?" + keepQuery());
     xhr.send(form);
 }
 
@@ -20804,7 +22072,7 @@ async function uploadFirmwareUsb(file)
         const bytes = new Uint8Array(await file.arrayBuffer());
 
         const response = await usbLink.request(
-            "/api/ota?len=" + bytes.length, bytes,
+            "/api/ota?len=" + bytes.length + "&" + keepQuery(), bytes,
             { timeout: 300000,
               progress: (done, all) => otaStatus("uploading over USB " +
                   Math.round(100 * done / all) + " %") });
@@ -20816,7 +22084,7 @@ async function uploadFirmwareUsb(file)
 
         usbReconnect = true;
 
-        otaStatus("v" + answer.version + " written, restarting");
+        otaStatus("v" + answer.version + " written, " + restartText());
         setTimeout(() => waitForFirmware(answer.version, Date.now()), 3000);
     }
     catch (e)
@@ -20862,14 +22130,14 @@ function rebootSensor()
     otaBusy = true;
     usbReconnect = !!usbLink;
 
-    api("/api/reboot", { cache: "no-store" })
+    api("/api/reboot?" + keepQuery(), { cache: "no-store" })
         .then(r => r.json())
         .then(answer =>
         {
             if (!answer.ok)
                 throw new Error(answer.error);
 
-            otaStatus("restarting");
+            otaStatus(restartText());
             setTimeout(() => waitForFirmware("", Date.now(),
                 "no answer after 2 min"), 4000);
         })
@@ -20879,6 +22147,108 @@ function rebootSensor()
             otaStatus("reboot failed: " + e.message);
         });
 }
+
+/*
+ * Backup: the file the sensor keeps across a restart, as a download
+ * named after the sensor and the moment. Restore: back up to the
+ * sensor, which restarts into it. Both need 3.3.35.
+ */
+async function backupSensor()
+{
+    if (otaBusy || backupRunning)
+        return;
+
+    const pcap = document.getElementById("keepPcap");
+
+    backupRunning = true;
+    otaStatus("taking a backup, do not reload the page");
+
+    try
+    {
+        let name = "sensor";
+
+        try
+        {
+            const sys = await (await api("/api/system",
+                                         { cache: "no-store" })).json();
+
+            name = sys.sensor || sys.sensorid || name;
+        }
+        catch (e) { }
+
+        const response = await api("/api/backup" +
+                                   (pcap && pcap.checked ? "?pcap=1" : ""),
+                                   { cache: "no-store" });
+
+        if (!response.ok)
+            throw new Error((await response.text()).trim());
+
+        const blob = await response.blob();
+        const when = new Date();
+        const two  = n => String(n).padStart(2, "0");
+
+        saveBlob(blob, "wlanscout-" +
+                 name.replace(/[^A-Za-z0-9._-]+/g, "_") + "-" +
+                 when.getFullYear() + "-" + two(when.getMonth() + 1) + "-" +
+                 two(when.getDate()) + "-" + two(when.getHours()) +
+                 two(when.getMinutes()) + ".wlsbak");
+
+        otaStatus("backup saved, " + Math.round(blob.size / 1024) + " kB");
+    }
+    catch (e)
+    {
+        otaStatus("backup failed: " + (e.message || e));
+    }
+    finally
+    {
+        backupRunning = false;
+    }
+}
+
+async function restoreSensor(input)
+{
+    const file = input.files[0];
+
+    input.value = "";
+
+    if (!file || otaBusy ||
+        !confirm("Restore " + file.name + "?\n\nThe sensor restarts " +
+                 "with the backup's data; what it collected since is " +
+                 "dropped."))
+        return;
+
+    otaBusy = true;
+    otaStatus("uploading the backup");
+
+    try
+    {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const url   = "/api/restore?len=" + bytes.length;
+
+        const response = usbLink
+            ? await usbLink.request(url, bytes, { timeout: 300000 })
+            : await apiUpload(url, bytes);
+
+        const answer = await response.json();
+
+        if (!answer.ok)
+            throw new Error(answer.error);
+
+        usbReconnect = !!usbLink;
+
+        otaStatus("backup restored, restarting");
+        setTimeout(() => waitForFirmware("", Date.now(),
+            "no answer after 2 min"), 4000);
+    }
+    catch (e)
+    {
+        otaBusy = false;
+        otaStatus("restore failed: " + (e.message || e));
+    }
+}
+
+window.backupSensor  = backupSensor;
+window.restoreSensor = restoreSensor;
 
 window.uploadFirmware   = uploadFirmware;
 window.rollbackFirmware = rollbackFirmware;
@@ -21597,13 +22967,19 @@ function fillCpu(sys)
 
     tbody.innerHTML = "";
 
-    ((sys.cpu && sys.cpu.tasks) || []).forEach(([name, share, stack]) =>
+    ((sys.cpu && sys.cpu.tasks) || []).forEach(
+        ([name, share, stack, lo, hi]) =>
     {
         const tr = document.createElement("tr");
 
+        // Lowest and highest share of a window since the start, from
+        // 3.3.27 on
         tr.innerHTML =
             "<td>" + escapeHTML(name) + "</td>" +
             "<td>" + (share / 10).toFixed(1) + " %</td>" +
+            "<td>" + (lo === undefined ? "-"
+                      : (lo / 10).toFixed(1) + "–" + (hi / 10).toFixed(1) +
+                        " %") + "</td>" +
             "<td>" + stack + " bytes</td>";
 
         tbody.appendChild(tr);
@@ -21936,6 +23312,11 @@ if (navigator.usb && isStaticPage())
 
 if (navigator.serial && isStaticPage())
     document.getElementById("serialBtn").style.display = "";
+
+// Red until connected
+if ((navigator.usb || navigator.serial) && isStaticPage())
+    ["usbBtn", "serialBtn"].forEach(id =>
+        document.getElementById(id).classList.toggle("unlinked", !usbLink));
 
 try
 {

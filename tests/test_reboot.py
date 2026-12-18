@@ -24,7 +24,7 @@ def test_asks_then_restarts(opened):
         "Reboot"
     assert "/api/reboot" in opened.http_api
     assert opened.js("document.getElementById('otaStatus').innerText") == \
-        "restarting"
+        "saving data, restarting"
 
 
 def test_cancelled_sends_nothing(opened):
@@ -58,3 +58,27 @@ def test_no_answer_says_so(opened):
     opened.page.wait_for_function(
         "() => document.getElementById('otaStatus').innerText === "
         "'no answer after 2 min'")
+
+
+def test_keep_options_go_along(opened):
+    # Data kept by default, frames only when asked for
+    assert opened.js("keepQuery()") == "keep=1"
+
+    opened.js("document.getElementById('keepPcap').checked = true")
+    assert opened.js("keepQuery()") == "keep=1&pcap=1"
+
+    opened.js("document.getElementById('keepData').checked = false")
+    assert opened.js("keepQuery()") == "keep=0"
+    assert opened.js("restartText()") == "restarting"
+
+
+def test_reboot_without_keeping(opened):
+    urls = []
+    opened.page.on("request", lambda r: urls.append(r.url))
+    settings(opened)
+    opened.js("document.getElementById('keepData').checked = false")
+    press(opened)
+
+    assert any(u.endswith("/api/reboot?keep=0") for u in urls)
+    assert opened.js("document.getElementById('otaStatus').innerText") == \
+        "restarting"

@@ -58,6 +58,26 @@ def test_no_nstr(opened):
                      station) == ""
 
 
+def test_str_without_nstr_and_emlsr(opened):
+    # ath12k on Linux: 5 + 6 GHz both active, no NSTR pair, no EML
+    # capabilities, max simultaneous links field 0
+    station = dict(STATION, mlof=2, eml=0, mldcap=0, mloprof=[
+        {"link": 3, "band": 6, "width": 320, "nstr": 0}])
+
+    assert opened.js("c => nstrText(mloLinkList(c, {mlolink: 2}), c)",
+                     station) == "none, all link pairs STR"
+    assert "one link at a time" not in opened.js("c => mldCapText(c)",
+                                                 station)
+
+
+def test_no_str_claim_with_emlsr(opened):
+    station = dict(STATION, mloprof=[
+        {"link": 2, "band": 6, "width": 160, "nstr": 0}])
+
+    assert opened.js("c => nstrText(mloLinkList(c, {mlolink: 1}), c)",
+                     station) == ""
+
+
 def test_band_not_given(opened):
     station = dict(STATION, mloprof=[
         {"link": 3, "band": 0, "width": 0, "nstr": 0}])
@@ -265,6 +285,29 @@ def test_he_details_and_colour_collision(opened):
     assert not any("One 0A:11:00:00:00:01" in n
                    for n in notes("0A:11:00:00:00:02"))
     assert not any("colour collision" in n for n in notes("0A:33:00:00:00:01"))
+
+
+def test_colour_of_a_6ghz_link_not_against_24ghz(opened):
+    # A described 6 GHz link on channel 1 and a 2.4 GHz BSS on 1,
+    # both colour 56: different bands, no collision; a second 6 GHz
+    # link on 1 with it is one
+    opened.js("""() => {
+        networks.push(Object.assign({}, networks[0], {bssid: '0A:44:00:00:00:01',
+            ssid: 'Neighbour', channel: 1, color: [56, 0]}));
+        const six = Object.assign({}, networks[0], {bssid: '0A:55:00:00:00:01',
+            ssid: 'Six', channel: 1, color: [56, 0]});
+        six.six = {ch: 1};
+        sixGhzList = [{bssid: six.bssid, ch: 1, net: six}];
+    }""")
+    note = "() => colourTwins(sixGhzList[0].net).map(o => o.ssid)"
+    assert opened.js(note) == []
+
+    opened.js("""() => {
+        const two = Object.assign({}, sixGhzList[0].net,
+                                  {bssid: '0A:66:00:00:00:01', ssid: 'SixToo'});
+        sixGhzList.push({bssid: two.bssid, ch: 1, net: two});
+    }""")
+    assert opened.js(note) == ["SixToo"]
 
 
 def test_colour_0_is_no_colour(opened):

@@ -13,7 +13,13 @@ repeated per finding and capped at four with a `+`. The column sorts by
 weight, one red above any number of amber, one amber above any number of
 blue, one blue above any number of pink. In the tooltip the notes come
 in the same order: red first, then amber, blue, and pink last, and so do
-the sections below. A configuration change adds a `Δ`, see
+the sections below. A note that goes by frames other than the BSS's
+own beacon ends in a *[pcap]* link to them, while the buffers still
+hold them: the other BSS of a colour collision or of an SSID with
+stronger security, the probe responses with timestamp 0, the RNR and
+the description of a 6 GHz link, both sides of a nontransmitted BSSID
+named by two addresses; for a station the AP's rejecting responses and
+its own (re)association requests. A configuration change adds a `Δ`, see
 [Configuration changes and the
 bell](#configuration-changes-and-the-bell).
 
@@ -119,6 +125,18 @@ bell](#configuration-changes-and-the-bell).
 - a 2.4 GHz channel in neither 1, 6, 11 nor 1, 5, 9, 13 (2, 3, 4, 7,
   8, 10, 12): it overlaps the networks on both sides, which cannot
   share the airtime with it
+- a 5 GHz beacon naming another channel than the one it is heard on
+  (radios with a frequency converter, or set up by hand): once eight
+  beacons in a row came on the same other channel, the network is shown
+  there and the note names both; a change of the announced channel is
+  still listed under Changes
+- a 6 GHz link whose change count (RNR) rose at least three times
+  within the last hour: each rise is a critical update of that link's
+  beacon, which multi-link clients read again. The 2.4 and 5 GHz
+  beacons do not say which element changed; two
+  [Discovery](sweep.md#6-ghz) answers after a rise do. Some APs for
+  instance add and drop their MU EDCA Parameter Set on 6 GHz and change
+  its timer, several times a minute
 - beacon interval other than 100 TU (time units of 1.024 ms, so about
   102 ms)
 - no Country element
@@ -183,6 +201,12 @@ bell](#configuration-changes-and-the-bell).
 
 ### Blue — state of the air
 
+- switched off on a schedule, it seems: of its last four absences (not
+  heard 5 min or longer while its channel was in the sweep), two or
+  more on different days began and ended at the same time of day,
+  within 15 min; a time plan on the AP or a timer on its power. The
+  absences themselves are under TIME in the tooltip, in the sensor's
+  local time
 - position or address given in FTM frames, see
   [Fine Timing Measurement](wifi-views.md#fine-timing-measurement)
 - a multi-link AP removing a link (Reconfiguration Multi-Link element),
@@ -283,7 +307,7 @@ should stay as it is while the BSS runs:
   Hotspot 2.0, Interworking with its network type
 - WMM admission control, 40 MHz Intolerant
 - the 6 GHz links of the MLD in the RNR: a new BSS Parameters Change
-  Count (*6 GHz link parameters*, *link 2: 3 → 4*), which the AP raises
+  Count (*6 GHz link 2 parameters, change count 3 → 4*), which the AP raises
   on every critical update of that link, and links marked disabled.
   The sensor does not hear 6 GHz; what changed, a new Discovery tells
 - the advertised TID-to-link mapping in effect: the links the AP MLD

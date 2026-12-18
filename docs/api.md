@@ -24,6 +24,7 @@ and control characters are left out.
 | `GET /api/watch?bssid=…&since=N` | the graphs of one BSS: [/api/watch](#apiwatch) |
 | `GET /api/cfgmute?bssid=…&on=1` | keep a BSS's configuration changes out of the bell, `on=0` lets them in again; stored, up to 16 BSSs, listed in `/api/changes` as `muted` and marked `cfgmute` in `/api/networks` |
 | `GET /api/mlprobe?bssid=…` | Discovery: one Multi-Link probe request to this AP on 2.4 or 5 GHz, from a random address, so that its answer describes the MLD's other links (6 GHz) in full; queued for the scanner, `{"ok":1,"queued":1}`; 404 for a BSSID not in the table, 409 without a Multi-Link element, while one is under way or outside Wi-Fi mode. Not passive, see [6 GHz](sweep.md#6-ghz). For tests `&wild=1` sends a wildcard SSID, `&bcast=1` to the broadcast address, `&noml=1` leaves the Multi-Link element out, `&ms8=1` adds the vendor element 00:50:F2 type 8, `&mldid=N` the AP MLD ID (0 if not given; the page passes the one the AP's RNR gives the link), `-1` leaves it out, `&link=N` adds a per-STA profile asking for link N in full; `&to=MAC` sends it to another address on that row's channel (the page uses it for the address an AP's RNR gives a nontransmitted BSSID, `ntxrnr`) |
+| `GET /api/timeline` | per network in the table or absent, the minutes it was heard in over the last 24 h, and per channel whether the sweep listened there: `{"minutes":1440,"uptime":M,"ch":{"36":"…"},"nets":[{"b":BSSID,"ch":36,"known":N,"t":"…"}]}`. Each row base64, bit k (LSB first) is minute `minutes - 1 - k` ago, the last bit the minute under way; `known` minutes since first heard. `?b=BSSID` for that one with its channels only. Not part of a snapshot. |
 | `GET /api/networks` | BSSIDs with full details, plus the 6 GHz list; the further fields under [Fields of /api/networks](#fields-of-apinetworks) |
 | `GET /api/clients` | stations with capabilities and roaming history; `shortssids` `[[CRC-32, SSID or ""], …]` the Short SSID List of its last probe request with one, each named by the BSS in the table with that SSID (0 is the wildcard) |
 | `GET /api/assochistory` | stations that were seen associating, kept permanently |
@@ -37,7 +38,9 @@ and control characters are left out.
 | `GET /api/snapshot` | the snapshots on flash, take, download, delete, rename: [/api/snapshot](#apisnapshot) |
 | `POST /api/ota` | firmware update: a `multipart/form-data` upload of `wlanscout.ino.bin`, written into the other slot; answers `{"ok":1,"version":"…"}` and restarts, or `{"ok":0,"error":"…"}`. Over USB a `PUT /api/ota?len=…` with the bytes, see [Transport over USB](#transport-over-usb) |
 | `GET /api/otarollback` | restart into the firmware in the other slot |
-| `GET /api/reboot` | reboot with the same firmware; the event log names it *reboot on request* |
+| `GET /api/backup` | the data the sensor keeps across a restart (see [keeping the data](settings.md#keeping-the-data-across-a-restart)) as a download, `pcap=1` with the frame logs; the sensor goes on, but answers no other request while it writes, 10 s and more with the frame logs. 500 with the reason as text when it cannot write it |
+| `POST /api/restore` | puts a backup of this sensor back: a `multipart/form-data` upload of the file `/api/backup` gave; checked, then the sensor restarts into it. `{"ok":1}`, or `{"ok":0,"error":"…"}` for another sensor's backup or another format. Over USB a `PUT /api/restore?len=…` with the bytes |
+| `GET /api/reboot` | reboot with the same firmware; the event log names it *reboot on request*. `keep=0` restarts without saving the data (saved by default, see [keeping the data](settings.md#keeping-the-data-across-a-restart)), `pcap=1` saves the frame logs as well; the same two for `/api/ota` |
 | `GET /api/ble` | BLE devices |
 | `GET /api/zb` | 802.15.4 channels and nodes |
 | `GET /api/zbwaterfall?range=ms` | energy detect history |
@@ -82,6 +85,11 @@ Capture filters:
 /api/pcap?ta=AA:BB:CC:DD:EE:FF    only frames sent by this address; for a NAN
                                   cluster or an ad-hoc network's BSSID the
                                   frames naming it in Addr3, from every member
+/api/pcap?st=5                    only management frames of this subtype
+                                  (5 probe response, 1 association
+                                  response, 8 beacon), or of several:
+                                  st=0,2 association and reassociation
+                                  requests
 /api/pcap?limit=1                 only the newest match
 
 /api/pcapclear                    all buffers
@@ -127,11 +135,15 @@ has the same key.
 - `mlprobe` `{bssid, ago, answered}` beside `networks`: the sensor's last multi-link probe request, seconds ago, 1 when a probe response came back to its address (with or without the link asked about)
 - `ocvc`, `extkey` 1 for the RSN Capabilities OCVC (Operating Channel Validation) and Extended Key ID, left out without
 - in `sixghz`, each of `reps` ends in the MLD Parameters of that RNR entry, `MLD ID, link ID, BSS Parameters Change Count, disabled`, or in `-1` when the entry has none; `prof.stale` 1 once the change count moved after the response that described the link
+- in `sixghz`, `seen`: seconds since the first announcement of this entry
+- a network's `seen` counts from the first beacon, absences included; `since` from the last absence (not heard 5 min or longer, its channel in the sweep), `abs` `[[seconds ago last heard, seconds ago back], …]` the last four absences, oldest first
+- `absent` beside `networks`: how many BSSs are out of the table with their data kept until the slot is needed; `absentsix` the same for `sixghz` entries no AP announces any more; `/api/networks?absent=1` answers `{"networks": [...], "sixghz": [...]}` with those only, `age` the time since last heard or announced
 - `w8080` 1 for a station that offers 80+80 beside 160 MHz (`/api/clients`)
 - `csamode`, `csaw` `[width MHz, centre, second centre]` `csacc` and `csatime` with a channel switch announced (`csach`, `csacnt`): its mode (1 stations stop sending), the width after it from the Wide Bandwidth Channel Switch (194, also inside the Channel Switch Wrapper 196), a new country and the Max Channel Switch Time (ext 52) in TU
 - `vhtcap` VHT Capabilities detail in 5 GHz, 1 MU beamformer, 2 MU beamformee, 4 SU beamformer, 8 SU beamformee, 16 256-QAM, 32 read (stations too)
 - `btwt` `[[ID, recommendation (4 restricted TWT), interval µs, duration µs], …]` the broadcast schedules of the TWT element
 - `mdid` `[Mobility Domain ID, FT Capability and Policy]` with 802.11r (a station: the ID it asked for)
+- `annch` the channel a 5 GHz beacon announces when it is heard on another one (`channel`), only then
 - `pdt` `[category, subcategory]` the WSC Primary Device Type from WPS or the P2P Device Info (7/1 a TV, 3 a printer; subcategory 0 when not the Wi-Fi Alliance's; stations too)
 - `sec` `"Wi-Fi Direct"` for a Wi-Fi Direct device in its Listen state (SSID `DIRECT-`, Privacy bit, no RSN), not WEP
 - `vblk` 28 or 36 when `vendor` came from an IEEE MA-M or MA-S/IAB block rather than a 24-bit OUI (stations too, also in the export)
@@ -147,7 +159,7 @@ has the same key.
 - memory, allocations, network, counters, NTP detail (`ntpserver` the one asked first, `ntpdhcp` 1 when it came with the DHCP lease, option 42), why the device last started (`reset`)
 - `now` the device time in epoch seconds, for the page to count on from (`utc` the same as text)
 - `oui` the vendor table's entries, of them `oui28` MA-M and `oui36` MA-S/IAB blocks (also in `/api/status` and `/api/live`)
-- `cpu` (load and per task `[name, share, stack never used]`, shares in tenths of a percent of the last `win` seconds)
+- `cpu` (load and per task `[name, share, stack never used, lowest share, highest share]`, the last two of any window since the start, shares in tenths of a percent of the last `win` seconds)
 - `net.eth` (1 with a W5500, 0 on USB alone, where `net.mac` and `sensorid` are only derived from the chip)
 - `net.lease` (the DHCP client in lwIP: `state`, lease `time` and `left` in seconds, `ack` seconds since the last acknowledgement, `server`, `renew` seconds to the next renewal while bound, `renewals` since start)
 - `crash` while a core dump is stored (`task`, `cause`, `pc`, `ra`, `mtval`, `mcause`, `size`, `elf` the start of the crashed firmware's ELF SHA-256, `same` 1 if that is the running one)
@@ -330,7 +342,7 @@ Structure:
 ```json
 {
   "schema": 1,
-  "sensor": { "id": "…", "name": "hall-north", "ip": "…", "fw": "3.3.0",
+  "sensor": { "id": "…", "name": "hall-north", "ip": "…", "fw": "3.4.0",
               "uptime": 8421, "time": 1790000000, "clock": 2, "mode": 0 },
   "scan":    { "selected": 33, "plan": 11, "fast": 1, "dwell": 120,
                "sweeps": 4213, "channels": [1, 5, 9, …] },

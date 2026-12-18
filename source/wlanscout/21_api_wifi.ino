@@ -330,6 +330,12 @@ void outNetworkObject(WiFiNetwork &n, uint32_t now)
     outStr(",\"channel\":");
     outNum(n.channel);
 
+    if (n.announcedChannel)
+    {
+        outStr(",\"annch\":");
+        outNum(n.announcedChannel);
+    }
+
     outStr(",\"bandwidth\":");
     outNum(n.bandwidth);
 
@@ -1210,6 +1216,27 @@ void outNetworkObject(WiFiNetwork &n, uint32_t now)
     outStr(",\"seen\":");
     outNum((now - n.firstSeen) / 1000);
 
+    // Heard since without an absence (Seen), and the last absences:
+    // [seconds ago it was last heard, seconds ago it came back]
+    outStr(",\"since\":");
+    outNum((now - (n.appearedAt ? n.appearedAt : n.firstSeen)) / 1000);
+
+    if (n.absCount)
+    {
+        outStr(",\"abs\":[");
+
+        for (int i = 0; i < n.absCount; i++)
+        {
+            outStr(i ? ",[" : "[");
+            outNum((now - n.absOff[i]) / 1000);
+            outStr(",");
+            outNum((now - n.absOn[i]) / 1000);
+            outStr("]");
+        }
+
+        outStr("]");
+    }
+
     outStr("}");
 }
 
@@ -1222,15 +1249,23 @@ void sendNetworksJSON()
 
     uint32_t now = millis();
 
+    // absent=1: only the networks out of the table whose data is
+    // kept, nothing else, see WiFiNetwork
+    bool absent = reqHasArg("absent") && reqArg("absent") == "1";
+
     outBegin();
 
     outStr("{\"networks\":[");
 
     bool first = true;
+    int  kept  = 0;
 
     for (int i = 0; i < MAX_NETWORKS; i++)
     {
-        if (!networks[i].valid)
+        if (networks[i].kept)
+            kept++;
+
+        if (!(absent ? networks[i].kept : networks[i].valid))
             continue;
 
         if (!first)
@@ -1243,9 +1278,24 @@ void sendNetworksJSON()
 
     outStr("]");
 
+    // The absent 6 GHz entries go with the absent networks
+    int keptSix = 0;
+
+    for (int i = 0; sixGhz != nullptr && i < MAX_SIXG_BSS; i++)
+        if (sixGhz[i].kept)
+            keptSix++;
+
+    if (!absent)
+    {
+        outStr(",\"absent\":");
+        outNum(kept);
+        outStr(",\"absentsix\":");
+        outNum(keptSix);
+    }
+
     // The last multi-link probe request: to whom, seconds ago, whether
     // a probe response came back
-    if (mlProbeLast.sentAt)
+    if (!absent && mlProbeLast.sentAt)
     {
         outStr(",\"mlprobe\":{\"bssid\":");
         outMac(mlProbeLast.bssid);
@@ -1266,14 +1316,16 @@ void sendNetworksJSON()
 
         for (int i = 0; i < MAX_SIXG_BSS; i++)
         {
-            if (!sixGhz[i].valid)
+            if (!(absent ? sixGhz[i].kept : sixGhz[i].valid))
                 continue;
 
-            // Drop entries whose reporting AP has gone quiet, after
-            // the same minute the network table gives an AP
-            if (now - sixGhz[i].lastSeen > NETWORK_TIMEOUT_MS)
+            // Absent once its reporting APs have gone quiet, after the
+            // same minute the network table gives an AP: out of the
+            // list, its data kept until the slot is needed
+            if (!absent && now - sixGhz[i].lastSeen > NETWORK_TIMEOUT_MS)
             {
                 sixGhz[i].valid = false;
+                sixGhz[i].kept  = true;
                 continue;
             }
 
@@ -1342,7 +1394,9 @@ void sendNetworksJSON()
             {
                 SixReporter &r = e.reps[k];
 
-                if (!r.valid || now - r.lastSeen > NETWORK_TIMEOUT_MS)
+                // An absent entry: those it had when it went
+                if (!r.valid ||
+                    (!absent && now - r.lastSeen > NETWORK_TIMEOUT_MS))
                     continue;
 
                 if (!firstRep)
@@ -1388,6 +1442,9 @@ void sendNetworksJSON()
             outStr(",\"age\":");
             outNum((now - e.lastSeen) / 1000);
 
+            outStr(",\"seen\":");
+            outNum((now - e.firstSeen) / 1000);
+
             /*
              * From a Multi-Link probe or association response, see
              * sixFromProfile(): {age, from (5 probe response, 1
@@ -1400,7 +1457,8 @@ void sendNetworksJSON()
                 outStr(",\"prof\":{\"age\":");
                 outNum((now - e.profSeen) / 1000);
 
-                // The link's change count moved since: out of date
+                // The link's change count or channel moved since: out
+                // of date
                 if (e.profStale)
                     outStr(",\"stale\":1");
                 outStr(",\"from\":");

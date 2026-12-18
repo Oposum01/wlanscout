@@ -190,6 +190,35 @@ def test_punctured_subchannels_are_hatched(opened):
     assert "Part of the channel left out (preamble puncturing): 56, 60" in text
 
 
+def test_punctured_badge_at_the_edge_stays_on_the_top(opened):
+    # 36/160, 60 and 64 left out: the last two, at the right edge
+    got = opened.js("""() => {
+        liveData = null;
+        setChannels(c => true);
+        const n = Object.assign({}, networks.find(x => x.channel === 36),
+            {bssid: '02:00:00:00:01:61', ssid: 'Edge', channel: 36,
+             bandwidth: 160, center: 50, rssi: -40,
+             eht: [160, 50, 0b11000000]});
+        const saved = networks;
+        networks = [n];
+        const P = CanvasRenderingContext2D.prototype;
+        const text = P.fillText;
+        let bang = null;
+        P.fillText = function (s, x, y) {
+            if (this.canvas.id === 'networkGraph' && s === '!') bang = x;
+            return text.call(this, s, x, y); };
+        try { drawNetworkGraph(); } finally {
+            P.fillText = text; networks = saved; }
+        const h = graphHits.find(h => h.n === n);
+        return {bang, xr: h.xr, xl: h.xl};
+    }""")
+
+    shoulder = min(12, (got["xr"] - got["xl"]) * 0.15)
+    # Its right edge (centre + 7) inside the flat top
+    assert got["bang"] is not None
+    assert got["bang"] + 7 <= got["xr"] - shoulder
+
+
 def test_punctured_ranges_joined(opened):
     # Neighbours as one range, as the hatch draws them; apart, one each
     got = opened.js("""() => [0b1100, 0b10000001, 0b11000010].map(b =>

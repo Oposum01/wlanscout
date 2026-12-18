@@ -60,7 +60,9 @@ def pytest_addoption(parser):
 # Tests whose timing does not hold up beside a dozen other browsers:
 # with -n they are left out of the parallel run and run on their own
 # right after it
-SERIAL = ["test_eventlog.py", "test_graph_pin.py", "test_graphs.py"]
+SERIAL = ["test_eventlog.py", "test_graph_pin.py", "test_graphs.py",
+          "test_dst.py", "test_ticking.py", "test_usb.py",
+          "test_twins.py"]
 
 
 def parallel(config):
@@ -177,7 +179,14 @@ class App:
             route.fulfill(content_type="text/html", body=page_html())
         elif path.startswith("/api/"):
             self.http_api.append(path)
-            body = self.api.get(path[len("/api/"):], {"ok": 1})
+            # An answer of its own for the query, where a test gives one
+            # ("networks?absent=1"), else the path's
+            query = route.request.url.split("?", 1)[1] \
+                if "?" in route.request.url else ""
+            name = path[len("/api/"):]
+            body = self.api.get(name + "?" + query) if query else None
+            if body is None:
+                body = self.api.get(name, {"ok": 1})
             route.fulfill(content_type="application/json",
                           body=json.dumps(body))
         else:

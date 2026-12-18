@@ -71,7 +71,7 @@ def test_one_table_with_bssid_columns(app):
 
     assert heads == ["SSID", "BSSID", "Vendor", "Band", "Channel", "Width",
                      "NSS", "Security", "Standard", "Capabilities",
-                     "Stations", "Announced by", "Age", "\u26a0"]
+                     "Stations", "Announced by", "Known", "Age", "\u26a0"]
     assert "RSSI" not in heads
     assert "PSD" not in heads
 
@@ -290,6 +290,10 @@ def test_discovery_click_asks_the_sensor(app):
     app.page.wait_for_timeout(300)
     assert any("bssid=02:00:00:00:00:02" in u for u in asked)
     assert "waiting" in discovery_html(app)
+    # The answer arrives within the 6 s: described at once, no waiting
+    app.js("""() => { sixGhzList[0].prof = {from: 5, age: 0}; }""")
+    html = discovery_html(app)
+    assert "waiting" not in html and "Already described" in html
 
 
 def test_discovery_5ghz_first_then_24(app):
@@ -525,3 +529,50 @@ def test_filter_marks_in_the_6ghz_tooltip(app):
     app.js("() => showTip(sixTooltip(sixGhzList[0]), 10, 10, true)")
     assert app.js("""() => [...document.querySelectorAll(
         '#tip mark.filterHit')].map(m => m.textContent)""") == ["Hidden6"]
+
+
+def test_capture_links_the_describing_responses(app):
+    with_six_net(app)
+    html = app.js("() => { tipMoreOpen = true; "
+                  "return networkTooltip(sixGhzList[0].net); }")
+    assert "/api/pcap?ta=02:00:00:00:00:02&amp;st=5" in html or \
+        "/api/pcap?ta=02:00:00:00:00:02&st=5" in html
+
+    # From an association response: those, subtype 1
+    with_six_net(app, prof={"from": 1})
+    html = app.js("() => { tipMoreOpen = true; "
+                  "return networkTooltip(sixGhzList[0].net); }")
+    assert "ta=02:00:00:00:00:02&st=1" in html.replace("&amp;", "&")
+
+
+def test_known_hidden_at_first_then_counts(app):
+    with_six_net(app, entry={"seen": 4000, "age": 2})
+    app.page.wait_for_function(
+        "() => document.querySelectorAll('#sixTable tr').length === 1")
+    cells = app.js("""[...document.querySelectorAll('#sixTable td')]
+                      .map(t => [t.textContent,
+                                 getComputedStyle(t).display])""")
+    known, age = cells[-3], cells[-2]
+    assert known == ["1 h", "none"]
+    assert age[0] == "2 s" and age[1] != "none"
+
+    # Picked under Columns, it shows; Default hides it again
+    box = app.page.locator(".colChooser[data-table=six]")
+    box.locator(".colBtn").click()
+    box.locator("label", has_text="Known").locator("input").check()
+    shown = "() => getComputedStyle(document.querySelectorAll(" \
+            "'#sixTable td')[12]).display"
+    assert app.js(shown) != "none"
+    box.locator(".colDefault").click()
+    assert app.js(shown) == "none"
+
+
+def test_address_differs_note_links_both_beacons(app):
+    ntx_rnr_setup(app)
+    note = app.js("() => networkNotes(networks.find(x => x.ssid === "
+                  "'Guest')).map(x => x[1]).find(x => "
+                  "x.startsWith('Address differs'))").replace("&amp;", "&")
+    assert "(RNR <a" in note
+    assert "/api/pcap?ta=02:00:00:00:00:99&st=8" in note
+    assert "/api/pcap?ta=" + app.js("networks.find(x => x.ssid === "
+                                    "'Guest').ntx[0]") + "&st=8" in note

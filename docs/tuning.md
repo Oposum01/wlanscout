@@ -139,7 +139,7 @@ costs nothing but PSRAM.
 | `HISTORY_STEP_MS` | 5000 | one waterfall row per step for the long ranges |
 | `HISTORY_SPAN_MS` | 24 h | the most the rows per step reach back, sized at boot |
 | `CHANNEL_DWELL_MS` | 120 | dwell per channel |
-| `NETWORK_TIMEOUT_MS` | 60000 | how long an AP stays after its last beacon |
+| `NETWORK_TIMEOUT_MS` | 120000 | how long an AP stays after its last beacon |
 | `FILTER_CONTROL_FRAMES` | 1 | drop ACK and RTS/CTS before the callback |
 | `WIFI_RX_BUFFERS` | 16 | receive buffers the WiFi driver may hold, about 2.3 kB of internal RAM each; Arduino's 32 let bursts take up to 74 kB |
 | `HEAP_LOG` | 0 | a `[heap]` line on the console every 15 s: heap, its low, largest block, PSRAM, drops, Ethernet state, mode |

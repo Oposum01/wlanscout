@@ -199,16 +199,45 @@ def test_in_the_airtime_tooltip(opened):
 
     assert "At 40 % or more for at least 3 min 20 s" in text
     # The highest of each
-    assert "Load average 50, 44, 35 % (1, 5, 15 min)" in text
+    assert "Actual 54 %, Load average 50, 44, 35 % (1, 5, 15 min)" in text
+    # The time plain, the loads coloured from 40 % on
+    assert "for at least 3 min 20 s<br>" in html
+    assert "<span style='color:#c8a050'>54</span>" in html
+    assert "Load average <span style='color:#c8a050'>50</span>, " \
+           "<span style='color:#c8a050'>44</span>, 35 %" in html
     # Each reporter's own on an unbroken line under it
     lines = opened.js("""h => { const d = document.createElement('div');
         d.innerHTML = h; return [...d.querySelectorAll('div')]
-            .map(x => [x.previousSibling.previousSibling.textContent,
-                       x.textContent, x.style.whiteSpace]); }""", html)
+            .map(x => {
+                // The reporter's line: back from its <br> to the one before
+                let t = '', o = x.previousSibling.previousSibling;
+                while (o && o.nodeName !== 'BR' && o.nodeName !== 'DIV') {
+                    t = o.textContent + t;
+                    o = o.previousSibling;
+                }
+                return [t, x.textContent, x.style.whiteSpace]; }); }""",
+                        html)
     assert lines[0] == ["A 02:00:00:00:00:0a: 54 % (channel 11, 20 MHz)",
                         "\u2265 40 % for 3 min 20 s \u00b7 avg 50, 40, 30",
                         "nowrap"]
     assert lines[2][1] == "avg 20, 20, 20"
+    # Its value coloured, the time at 40 % or more not
+    assert "02:00:00:00:00:0a: <span style='color:#c8a050'>54</span> %" \
+        in html
+    assert "color" not in html.split("\u2265 40 % for 3 min")[1] \
+        .split("avg")[0]
+
+
+def test_airtime_values_red_from_70(opened):
+    html = opened.js("""() => loadTooltip({util: 86, nets: [{ssid: 'A',
+        bssid: '02:00:00:00:00:0a', util: 86, channel: 36, bandwidth: 80,
+        uover: 23, uavg: [34, 75, 11]}]})""")
+
+    assert "Actual <span style='color:#d08080'>86</span> %" in html
+    assert "Load average 34, <span style='color:#d08080'>75</span>, 11" in html
+    # Each reporter's value in the same colours
+    assert "02:00:00:00:00:0a: <span style='color:#d08080'>86</span> %" \
+        in html
 
 
 def test_airtime_tooltip_of_older_firmware(opened):

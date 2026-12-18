@@ -38,6 +38,43 @@
 #include <BLEScan.h>
 #include <BLEAdvertisedDevice.h>
 
+// Keeping the data across a planned restart, see 41_keep.ino
+#include <miniz.h>
+#include <esp_rom_crc.h>
+#include <esp_rtc_time.h>
+
+/*
+ * The sensor's clock, continued across a planned restart.
+ *
+ * Every time in the tables is millis() or esp_timer microseconds
+ * since boot. After a restart that kept the data (41_keep.ino) both
+ * go on from where they stood when the data was saved, plus the
+ * seconds the restart took: keepTimeOffsetUs, set first thing in
+ * setup(). So the restored times need no conversion, and anything
+ * a later change adds is covered too. Only this sketch's own code
+ * sees the offset, the core and the libraries keep the raw timer.
+ *
+ * Device uptime, the rollback deadline of a new firmware and the
+ * double reset window take bootMillis() / bootTimerUs(): the time
+ * since this start.
+ */
+int64_t keepTimeOffsetUs = 0;
+
+// The request of the restart under way: 0 none, 1 data, 2 with pcap
+uint8_t keepAsked = 0;
+// The largest backup /api/restore takes, see 41_keep.ino
+#define KEEP_RESTORE_MAX (4 * 1024 * 1024)
+
+/*
+ * Macros, not functions: Arduino puts the prototypes of all functions
+ * in front of the first one it finds, this would be it. The name in
+ * parentheses calls the real function, the macro does not apply.
+ */
+#define bootTimerUs()        ((esp_timer_get_time)())
+#define bootMillis()         ((uint32_t)((esp_timer_get_time)() / 1000))
+#define esp_timer_get_time() ((esp_timer_get_time)() + keepTimeOffsetUs)
+#define millis()             ((unsigned long)(esp_timer_get_time() / 1000))
+
 // IEEE 802.15.4, see ENABLE_IEEE802154 in config.h
 #if ENABLE_IEEE802154 && __has_include("esp_ieee802154.h")
 #include "esp_ieee802154.h"
@@ -473,7 +510,12 @@ void handleNotFound();
  * drop an AP that is sitting right there, which made its name
  * disappear from the stations view for a few seconds.
  */
-#define NETWORK_TIMEOUT_MS 60000
+#define NETWORK_TIMEOUT_MS 120000
+
+// A network not heard this long and then again was absent (switched
+// off, say); shorter gaps are weak reception. The last few are kept.
+#define ABSENCE_MIN_MS 300000
+#define NET_ABSENCES   4
 
 // Observed stations
 #define MAX_CLIENTS 100
@@ -698,7 +740,7 @@ void handleNotFound();
 #define ZB_HEADER_BYTES 24
 
 // Firmware version, shown in the header and in /api/live
-#define FW_VERSION "3.3.0"
+#define FW_VERSION "3.4.0"
 
 /*
  * Every build carries these markers, so an image can be told apart

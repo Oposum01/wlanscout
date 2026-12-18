@@ -4,7 +4,7 @@ round and request, the management queue, the tasks."""
 CPU = {
     "cpu": {"win": 10, "load": 734, "tasks": [
         ["loopTask", 612, 3120], ["wifi", 85, 2208],
-        ["IDLE", 266, 1460]]},
+        ["IDLE", 266, 1460, 120, 990]]},
     "temp": 47.25,
     "loop": {"win": [820000, 812000, "/api/networks", 95],
              "boot": [1900000, 1850000, "/api/snapshot", 95],
@@ -38,7 +38,9 @@ def test_cpu_section(opened):
     tasks = opened.js("""[...document.querySelectorAll('#cpuTasks tr')]
         .map(r => [...r.cells].map(c => c.textContent))""")
 
-    assert tasks[0] == ["loopTask", "61.2 %", "3120 bytes"]
+    # Older firmware: no lowest and highest share
+    assert tasks[0] == ["loopTask", "61.2 %", "-", "3120 bytes"]
+    assert tasks[2] == ["IDLE", "26.6 %", "12.0–99.0 %", "1460 bytes"]
     assert len(tasks) == 3
 
 

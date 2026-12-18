@@ -168,7 +168,9 @@ def test_sae_power_and_regulatory_connectivity(app):
         in text
     assert "6 GHz APconnected to an indoor AP, not connected to a " \
         "standard power AP (Regulatory Connectivity)" in text
-    assert "one link at a time" in text
+    # Linux stations send 0 even when using every link: a detail only
+    assert "one link at a time" not in text
+    assert "max simultaneous links 1 (field 0" in text
 
 
 def test_sae_from_rsnxe_alone(opened):

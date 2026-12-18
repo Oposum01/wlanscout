@@ -7,7 +7,10 @@ uint32_t rebootAt = 0;           // millis(), 0 = none due
 
 void handleReboot()
 {
-    logRequest("reboot requested");
+    keepAsked = keepAskedOf();
+
+    logRequest("reboot requested%s", keepAsked == 2 ? ", keeping data "
+               "and frame logs" : keepAsked ? ", keeping data" : "");
 
     reqSend(200, "application/json", "{\"ok\":1}");
 
@@ -21,6 +24,9 @@ void rebootLoop()
     {
         catalogSave();
         bleHitsSave();
+
+        if (keepAsked)
+            keepSave(keepAsked == 2);
 
         ESP.restart();
     }
@@ -71,11 +77,15 @@ void handleFlush()
                 dropped++;
 
             networks[i].valid = false;
+            networks[i].kept  = false;
         }
 
         if (sixGhz != nullptr)
             for (int i = 0; i < MAX_SIXG_BSS; i++)
+            {
                 sixGhz[i].valid = false;
+                sixGhz[i].kept  = false;
+            }
 
         if (sixNets != nullptr)
             for (int i = 0; i < MAX_SIXG_BSS; i++)
@@ -166,6 +176,8 @@ struct TaskShare
 {
     char     name[16];
     uint16_t share;          // tenths of a percent of the window
+    uint16_t shareMin;       // lowest and highest share of a window
+    uint16_t shareMax;       // since the start
     uint32_t stackFree;      // bytes never used since its start
 };
 
@@ -194,6 +206,41 @@ static uint32_t      statsPrevRun[STATS_TASKS];
 static uint8_t       statsPrevCount = 0;
 static uint32_t      statsPrevTotal = 0;
 static uint32_t      statsAt = 0;
+
+// Per task the lowest and highest share of a window since the start,
+// by task number
+static uint32_t statsSpanNum[STATS_TASKS];
+static uint16_t statsSpanMin[STATS_TASKS];
+static uint16_t statsSpanMax[STATS_TASKS];
+static uint8_t  statsSpanCount = 0;
+
+static void statsSpanNote(uint32_t num, struct TaskShare &t)
+{
+    uint8_t j = 0;
+
+    while (j < statsSpanCount && statsSpanNum[j] != num)
+        j++;
+
+    if (j == statsSpanCount)
+    {
+        if (statsSpanCount == STATS_TASKS)
+        {
+            t.shareMin = t.shareMax = t.share;
+            return;
+        }
+
+        statsSpanCount++;
+        statsSpanNum[j] = num;
+        statsSpanMin[j] = t.share;
+        statsSpanMax[j] = t.share;
+    }
+
+    statsSpanMin[j] = std::min(statsSpanMin[j], t.share);
+    statsSpanMax[j] = std::max(statsSpanMax[j], t.share);
+
+    t.shareMin = statsSpanMin[j];
+    t.shareMax = statsSpanMax[j];
+}
 
 static temperature_sensor_handle_t chipTemp = nullptr;
 float chipTempC = NAN;
@@ -310,6 +357,12 @@ void statsLoop()
                 t.share = (uint16_t)std::min<uint64_t>(
                     1000, (uint64_t)ran * 1000 / span);
                 t.stackFree = s.usStackHighWaterMark;
+
+                // Not the first window of a task: it began within it
+                if (known)
+                    statsSpanNote(s.xTaskNumber, t);
+                else
+                    t.shareMin = t.shareMax = t.share;
             }
         }
 
@@ -366,6 +419,10 @@ void outStatsJSON()
             outNum(w.tasks[i].share);
             outStr(",");
             outNum(w.tasks[i].stackFree);
+            outStr(",");
+            outNum(w.tasks[i].shareMin);
+            outStr(",");
+            outNum(w.tasks[i].shareMax);
             outStr("]");
         }
 
@@ -489,7 +546,7 @@ void sendSystemJSON()
     outJSON(BOARD_ID);
 
     outStr(",\"uptime\":");
-    outNum((long)(esp_timer_get_time() / 1000000ULL));
+    outNum((long)(bootTimerUs() / 1000000ULL));
 
     // The device time as a number, for the page to count on from
     outStr(",\"now\":");

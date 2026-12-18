@@ -106,3 +106,36 @@ def test_new_fields_shown_as_sent(opened):
         return d.innerText; }""")
 
     assert text == "RSNE override off → SAE"
+
+
+def test_six_link_change_count_names_link_and_band(opened):
+    text = opened.js("""() => { const d = document.createElement('div');
+        d.innerHTML = configChangeText('6 GHz link parameters',
+                                       'link 3: 4', 'link 3: 5');
+        return d.innerText; }""")
+
+    assert text == "6 GHz link 3 parameters, change count 4 → 5"
+
+
+def test_six_link_rising_often_gets_a_note(opened):
+    from test_device_type import notes
+
+    ch = [[30 * i, "6 GHz link parameters", "link 3: %d" % (40 + i),
+           "link 3: %d" % (41 + i)] for i in range(4)]
+    got = " ".join(notes(opened, {"cfgch": ch}))
+
+    assert "6 GHz link 3: change count rose 4 times in 2 min" in got
+    assert "Discovery" in got
+
+
+def test_six_link_rising_rarely_or_long_ago_no_note(opened):
+    from test_device_type import notes
+
+    two = [[60, "6 GHz link parameters", "link 3: 4", "link 3: 5"],
+           [90, "6 GHz link parameters", "link 3: 5", "link 3: 6"]]
+    old = [[4000 + i, "6 GHz link parameters", "link 2: %d" % i,
+            "link 2: %d" % (i + 1)] for i in range(5)]
+
+    for ch in (two, old):
+        assert not [t for t in notes(opened, {"cfgch": ch})
+                    if "change count rose" in t]

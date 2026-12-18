@@ -244,10 +244,13 @@ void refreshPcapCounts()
         networks[i].pcapFrames = 0;
         networks[i].pcapBeacon = false;
 
-        if (networks[i].valid)
+        // Absent ones too: their frames are still in the buffer
+        bool held = networks[i].valid || networks[i].kept;
+
+        if (held)
             taIndexAdd(networks[i].bssid, 0, i);
 
-        if (networks[i].valid && networks[i].ntxIndex != 0 &&
+        if (held && networks[i].ntxIndex != 0 &&
             ntxCount < sizeof(ntx) / sizeof(ntx[0]))
             ntx[ntxCount++] = i;
     }
@@ -450,6 +453,7 @@ struct PcapMerge
     uint8_t     tx[6];      // transmitted one, whose beacons carry it
     bool        haveAlt;    // and the address an RNR names it by,
     uint8_t     alt[6];     // see ntxRnrCheck()
+    uint16_t    st = 0;     // management subtypes only (bit per subtype), 0 all
 
     FrameCursor ring;
     FrameCursor assoc;
@@ -496,6 +500,11 @@ bool pcapMergeFetch(struct PcapMerge &m, struct FrameCursor &c,
 {
     while (frameCursorNext(c, v))
     {
+        // Frame control: type management (0), the subtype asked for
+        if (m.st && (v.length < 1 || (v.data[0] & 0x0C) != 0 ||
+                     !(m.st & (1 << (v.data[0] >> 4)))))
+            continue;
+
         // Addr2 starts at offset 10 of the MAC header; a NAN
         // cluster's and an ad-hoc network's frames name it in Addr3,
         // each member sends from its own address
@@ -627,10 +636,34 @@ void sendPcap()
     m.taIbss = false;
     m.haveTx = false;
     m.haveAlt = false;
+    m.st = 0;
+
+    // st=5 or st=0,2: those management subtypes only
+    if (reqHasArg("st"))
+    {
+        String list = reqArg("st");
+        int    from = 0;
+
+        while (from <= (int)list.length())
+        {
+            int  comma = list.indexOf(',', from);
+            long st    = list.substring(from, comma < 0 ? list.length()
+                                                        : comma).toInt();
+
+            if (st >= 0 && st <= 15)
+                m.st |= 1 << st;
+
+            if (comma < 0)
+                break;
+
+            from = comma + 1;
+        }
+    }
 
     for (int i = 0; m.haveTa && i < MAX_NETWORKS; i++)
     {
-        if (!networks[i].valid || memcmp(networks[i].bssid, m.ta, 6) != 0)
+        if (!(networks[i].valid || networks[i].kept) ||
+            memcmp(networks[i].bssid, m.ta, 6) != 0)
             continue;
 
         if (networks[i].ibss)
@@ -658,7 +691,8 @@ void sendPcap()
 
     bool wantRing     = (src == "all" || src == "ring");
     bool wantAssoc    = (src == "all" || src == "assoc");
-    bool wantBeacons  = (src == "all" || src == "beacons");
+    bool wantBeacons  = (src == "all" || src == "beacons") &&
+                        (!m.st || (m.st & (1 << 8)));
     bool wantVersions = (src == "versions");   // not in "all": old beacons
 
     uint32_t selected =

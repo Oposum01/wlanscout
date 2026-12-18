@@ -72,12 +72,12 @@ BASE = {"cc": "FR", "channel": 149, "pair": "TKIP", "group": "TKIP"}
 
 @pytest.mark.parametrize("term", list(NETWORK))
 def test_network_term_finds(opened, term):
-    # A colour collision needs a second device's BSS to collide with
-    if term == "collision":
-        opened.js("""networks.push(Object.assign({}, networks[0],
-            {bssid: '0A:99:00:00:00:01', channel: 6, color: [77, 0]}))""")
-
+    # A colour collision needs a second device's BSS to collide with;
+    # added in the same step, so no answer of the API replaces it between
     assert opened.js("""([term, base, extra]) => {
+        if (term === 'collision')
+            networks.push(Object.assign({}, networks[0],
+                {bssid: '0A:99:00:00:00:01', channel: 6, color: [77, 0]}));
         const plain = Object.assign({},
             networks.find(x => x.ssid === 'Plain'), base);
         filterText = term;
@@ -164,3 +164,66 @@ def test_station_channel_exact(opened):
     assert not opened.js("""() => { stationFilterText = 'ch:1';
         const hit = stationMatches(Object.assign({}, stations[0], {ch: 11}));
         stationFilterText = ''; return hit; }""")
+
+
+def test_filter_finds_what_the_tooltip_says(opened):
+    # The BSS load line is not among the fields searched first
+    got = opened.js("""() => {
+        const n = Object.assign({}, networks[0], {sta: -1});
+        const tip = tooltipSearchText(n);
+        filterText = 'no bss load';
+        const a = matchesFilter(n);
+        filterText = 'no bss loadxyz';
+        const b = matchesFilter(n);
+        filterText = '';
+        return [tip.includes('no bss load element'), a, b];
+    }""")
+    assert got == [True, True, False]
+
+
+def test_station_filter_finds_what_its_tooltip_says(opened):
+    got = opened.js("""() => {
+        const c = stations[0];
+        const words = tooltipSearchText(c, clientTooltip).split(' ')
+            .filter(w => /^[a-z]{6,}$/.test(w));
+        // Every word the tooltip says finds it
+        const w = words.every(w => {
+            stationFilterText = w;
+            return stationMatches(c);
+        });
+        stationFilterText = 'zzzqqq';
+        const none = stationMatches(c);
+        stationFilterText = '';
+        return [words.length > 0, !!w, none];
+    }""")
+    assert got == [True, True, False]
+
+
+def test_words_in_quotes_only_together(opened):
+    got = opened.js("""() => [
+        filterTerms('"No  BSS load element" 5ghz'),
+        filterTerms('wpa3 "no bss lo'),
+        filterTerms('""  x')]""")
+    assert got == [["no bss load element", "5ghz"], ["wpa3", "no bss lo"],
+                   ["x"]]
+
+    got = opened.js("""() => {
+        const n = Object.assign({}, networks[0], {sta: -1});
+        const t = s => { filterText = s; return matchesFilter(n); };
+        const r = [t('"no bss load element"'), t('"element load bss no"'),
+                   t('element load bss no')];
+        filterText = '';
+        return r;
+    }""")
+    # Together it matches; reversed only as single words
+    assert got == [True, False, True]
+
+
+def test_words_in_quotes_marked_together(opened):
+    got = opened.js("""() => {
+        const d = document.createElement('div');
+        d.innerHTML = 'no BSS  load element; no load';
+        markFilterHits(d, '"no bss load element"', FILTER_KEYS);
+        return [...d.querySelectorAll('mark')].map(m => m.textContent);
+    }""")
+    assert got == ["no BSS  load element"]

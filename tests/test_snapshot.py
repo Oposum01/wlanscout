@@ -993,3 +993,22 @@ def test_older_snapshot_asks_the_sensor_and_says_why(opened, tmp_path):
     assert "This snapshot keeps no catalog frames" in dialogs[0]
     assert "this snapshot keeps" not in opened.js(
         "document.getElementById('catalogStore').innerText")
+
+
+def test_absent_view_ends_with_a_snapshot(app, tmp_path):
+    # A snapshot keeps no absent networks: opened from the Absent
+    # view, its own networks must not turn up as absent
+    from test_absent import absent_setup
+    absent_setup(app)
+    app.js("toggleAbsent()")
+    app.page.wait_for_function("() => absentNetworks.length === 1")
+
+    open_file(app, snapshot_doc(app.api), tmp_path)
+    app.page.evaluate("updateNetworks()")
+    app.page.wait_for_function("() => networks.some(n => n.ssid === 'SnapNet')")
+
+    assert app.js("showAbsent") is False
+    assert app.js("absentNetworks.length + absentSix.length") == 0
+    app.js("absentLoadedAt = 0; loadAbsent()")
+    assert app.js("absentNetworks.length") == 0
+    assert app.js("[...document.querySelectorAll('#networkTable tr.absentRow')].length") == 0

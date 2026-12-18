@@ -44,12 +44,14 @@ const ApiRoute apiRoutes[] = {
     { "/api/otarollback",   handleOtaRollback },
 #endif
     { "/api/reboot",        handleReboot },
+    { "/api/backup",        handleBackup },
     { "/api/coredump",      handleCoreDump },
     { "/api/changes",       sendChangesJSON },
     { "/api/cfgmute",       handleCfgMute },
     { "/api/watch",         handleWatch },
     { "/api/snapshot",      handleSnapshot },
-    { "/api/mlprobe",       handleMlProbe }
+    { "/api/mlprobe",       handleMlProbe },
+    { "/api/timeline",      sendTimelineJSON }
 };
 
 void runRoute(const struct ApiRoute &route)
@@ -80,6 +82,8 @@ void webServerSetup()
 #endif
     server.on("/api/snapshotimport", HTTP_POST, handleImportDone,
               handleImportUpload);
+    server.on("/api/restore", HTTP_POST, handleRestoreDone,
+              handleRestoreUpload);
 
     server.onNotFound(handleNotFound);
 

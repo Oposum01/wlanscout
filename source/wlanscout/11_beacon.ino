@@ -463,7 +463,8 @@ CfgSnap cfgSnapOf(const WiFiNetwork &n, const uint8_t *ies, int ieLength)
     // Zeroed first: the snapshot is compared and hashed whole
     memset(&c, 0, sizeof(c));
 
-    c.channel        = n.channel;
+    // What the beacon says, a change of a wrong one too
+    c.channel        = n.announcedChannel ? n.announcedChannel : n.channel;
     c.standard       = n.standard;
     c.bandwidth      = n.bandwidth;
     c.streams        = n.streams;
@@ -1113,6 +1114,52 @@ bool clockTrack(WiFiNetwork &n, uint64_t tsf)
 }
 
 // After a beacon: the gap to the one before, see WiFiNetwork
+/*
+ * The channel a 5 GHz BSS is on, when its beacons name another one
+ * than the radio hears it on. On 5 GHz a 20 MHz beacon is heard on its
+ * own channel only, so a mismatch that lasts means the beacon is wrong:
+ * radios with a frequency converter, or set up by hand, announce a
+ * channel they do not send on. heardOn is unreliable right after a
+ * sweep step (see parseBeacon()), so it counts once OFF_CHANNEL_RUNS
+ * beacons in a row came on the same other channel, and a single beacon
+ * on the announced channel ends it. Returns the channel to use;
+ * n.announcedChannel keeps what the beacon said.
+ */
+#define OFF_CHANNEL_RUNS 8
+
+uint8_t channelHeardOn(WiFiNetwork &n, uint8_t announced, uint8_t heardOn)
+{
+    if (announced <= 14 || heardOn <= 14 || heardOn == announced)
+    {
+        n.offChannel       = 0;
+        n.offRuns          = 0;
+        n.announcedChannel = 0;
+        return announced;
+    }
+
+    if (n.offChannel != heardOn)
+    {
+        n.offChannel = heardOn;
+        n.offRuns    = 0;
+    }
+
+    if (n.offRuns < 255)
+        n.offRuns++;
+
+    if (n.offRuns < OFF_CHANNEL_RUNS)
+    {
+        // Not yet: what it was, the announced one for a new entry
+        if (n.announcedChannel == announced && n.channel != 0)
+            return n.channel;
+
+        n.announcedChannel = 0;
+        return announced;
+    }
+
+    n.announcedChannel = announced;
+    return heardOn;
+}
+
 void beaconGap(WiFiNetwork &n, uint8_t heardOn)
 {
     // On 2.4 GHz a BSS is heard on its neighbours' channels too;
@@ -1842,6 +1889,12 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
     // --------------------------------------------------------
 
     uint16_t bandwidth      = 20;
+    /*
+     * 2.4 GHz by channel number, but not for a 6 GHz link parsed
+     * into sixNets[] (into set): its channels 1 to 13 are 6 GHz ones
+     */
+    const bool lowBand = into == nullptr && channel <= 14;
+
     uint8_t  centerChannel  = channel;
     uint8_t  centerChannel2 = 0;
 
@@ -1890,7 +1943,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
          * at face value there would report Wi-Fi 5 for a plain
          * HT network. In 2.4 GHz the honest answer is HT.
          */
-        if (channel > 14)
+        if (!lowBand)
         {
             standard = PHY_VHT;
         }
@@ -1973,7 +2026,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
     if (standard == PHY_UNKNOWN)
     {
-        if (channel > 14)
+        if (!lowBand)
             standard = PHY_11A;
         else if (erp || ofdm)
             standard = PHY_11G;
@@ -1987,7 +2040,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
     uint8_t phyModes = 0;
 
-    if (channel > 14)
+    if (!lowBand)
     {
         /*
          * No DSSS above channel 14, so any OFDM rate set there
@@ -2009,7 +2062,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         phyModes |= PHY_MODE_N;
 
     // Same 2.4 GHz caveat as above: VHT there is not 802.11ac
-    if (channel > 14 && findIE(ies, ieLength, 191, tmpLen) != nullptr)
+    if (!lowBand && findIE(ies, ieLength, 191, tmpLen) != nullptr)
         phyModes |= PHY_MODE_AC;
 
     if (findExtendedIE(ies, ieLength, 35, tmpLen) != nullptr)
@@ -2296,11 +2349,23 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
     bool isNew = into != nullptr && !into->valid;
 
+    // Absent and back: the entry carries on
+    for (int i = 0; existing < 0 && into == nullptr && i < MAX_NETWORKS; i++)
+    {
+        if (networks[i].kept && memcmp(networks[i].bssid, bssid, 6) == 0)
+        {
+            existing = i;
+            networkBack(networks[i], millis());
+        }
+    }
+
+    // A new one: a free slot, else the one absent longest, else the
+    // one in the table heard longest ago
     if (existing < 0 && into == nullptr)
     {
         for (int i = 0; i < MAX_NETWORKS; i++)
         {
-            if (!networks[i].valid)
+            if (!networks[i].valid && !networks[i].kept)
             {
                 existing = i;
                 isNew    = true;
@@ -2309,21 +2374,27 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         }
     }
 
-    if (existing < 0 && into == nullptr)
+    for (int pass = 0; existing < 0 && into == nullptr && pass < 2; pass++)
     {
-        uint32_t oldest      = UINT32_MAX;
-        int      oldestIndex = 0;
+        uint32_t now    = millis();
+        uint32_t oldest = 0;
 
         for (int i = 0; i < MAX_NETWORKS; i++)
         {
-            if (networks[i].lastSeen < oldest)
+            if ((pass == 0 ? networks[i].kept : networks[i].valid) &&
+                (existing < 0 || now - networks[i].lastSeen > oldest))
             {
-                oldest      = networks[i].lastSeen;
-                oldestIndex = i;
+                oldest   = now - networks[i].lastSeen;
+                existing = i;
             }
         }
 
-        existing = oldestIndex;
+        isNew = existing >= 0;
+    }
+
+    if (existing < 0 && into == nullptr)
+    {
+        existing = 0;
         isNew    = true;
     }
 
@@ -2332,7 +2403,12 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
     if (isNew)
     {
         memset(&n, 0, sizeof(n));
-        n.firstSeen = millis();
+
+        if (into == nullptr)
+            timelineClear(existing);
+
+        n.firstSeen  = millis();
+        n.appearedAt = n.firstSeen;
 
         // 0 is a value for these, so "not seen" is -1
         n.mptInterval = -1;
@@ -2358,6 +2434,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
         !ibssShows(n, isNew, bssid, &frame[10], channel, rssi, millis()))
     {
         n.lastSeen = millis();
+        timelineHeard(existing);
         return;
     }
 
@@ -2411,14 +2488,30 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
     n.meshAuth       = meshAuth;
 
     n.h2eOnly        = h2eOnly;
+
+    // A beacon naming a channel it is not heard on: the centres move
+    // along with the primary channel
+    int shift = 0;
+
+    if (into == nullptr && channelFromBeacon)
+    {
+        uint8_t heard = channelHeardOn(n, channel, channelHint);
+
+        shift   = (int)heard - (int)channel;
+        channel = heard;
+    }
+
     n.channel        = channel;
     n.bandwidth      = bandwidth;
-    n.centerChannel  = centerChannel;
-    n.centerChannel2 = centerChannel2;
+    n.centerChannel  = centerChannel + shift;
+    n.centerChannel2 = centerChannel2 ? centerChannel2 + shift : 0;
 
     n.ehtWidth  = 0;
     n.punctured = 0;
     ehtOperationOf(ies, ieLength, n.ehtWidth, n.ehtCenter, n.punctured);
+
+    if (n.ehtCenter && shift)
+        n.ehtCenter += shift;
     n.rssi           = rssi;
     n.standard       = standard;
     n.phyModes       = phyModes;
@@ -2427,7 +2520,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
     n.rm11k          = rm11k;
     n.bss11v         = bss11v;
     n.rrmCaps        = rrmCapsOf(ies, ieLength);
-    n.streams        = maxStreamsOf(ies, ieLength, channel);
+    n.streams        = maxStreamsOf(ies, ieLength, lowBand ? channel : 36);
 
     n.ehtMac = 0;
     ehtCapsOf(ies, ieLength, false, n.ehtMac, n.ehtPhy, n.ehtQam4k);
@@ -2436,7 +2529,7 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
     n.heTwt     = heTwtOf(ies, ieLength);
     n.heCaps    = heCapsOf(ies, ieLength);
-    n.vhtCaps   = vhtCapsOf(ies, ieLength, channel <= 14);
+    n.vhtCaps   = vhtCapsOf(ies, ieLength, lowBand);
     n.btwtCount = broadcastTwtOf(ies, ieLength, n.btwtId, n.btwtRec,
                                  n.btwtInterval, n.btwtDuration, 2);
 
@@ -2641,6 +2734,9 @@ void parseBeacon(const uint8_t *frame, uint16_t length,
 
     n.lastSeen = millis();
     n.beacons++;
+
+    if (into == nullptr)
+        timelineHeard(existing);
 }
 
 /*

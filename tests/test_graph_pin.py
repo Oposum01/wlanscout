@@ -137,3 +137,29 @@ def test_a_tap_shows_the_button(phone):
     assert phone.js("selectedChannels()") == before
     assert phone.page.locator("#tip .scanOnly").inner_text() == \
         "scan only channel %d" % p["ch"]
+
+
+def test_click_on_the_airtime_hatch_pins_it(app):
+    for n in app.api["networks"]["networks"]:
+        if n["ssid"] == "Plain":
+            n["util"] = 80
+    app.open()
+    # A point on the hatch where no network is drawn
+    p = app.js("""() => { drawNetworkGraph();
+        const c = document.getElementById('networkGraph').getBoundingClientRect();
+        for (let x = 0; x < c.width; x += 2)
+            for (let y = 0; y < c.height; y += 2)
+                if (!networkAt(x, y) && !bandButtonAt(x, y) && loadAt(x, y))
+                    return {x: c.left + x, y: c.top + y};
+        return null; }""")
+    assert p
+
+    app.page.mouse.move(p["x"], p["y"])
+    assert "click to keep it open" in tip_state(app)["text"]
+    app.page.mouse.click(p["x"], p["y"])
+    state = tip_state(app)
+
+    assert state["pinned"] and "Reported airtime" in state["text"]
+    app.page.mouse.move(p["x"] + 300, p["y"] + 100)
+    app.page.wait_for_timeout(200)
+    assert tip_state(app)["text"] == state["text"]

@@ -53,6 +53,8 @@ void allocateTables()
         (WiFiNetwork *)allocateTable("networks",
                                      sizeof(WiFiNetwork) * MAX_NETWORKS);
 
+    allocateTimeline();
+
     clients =
         (ClientEntry *)allocateTable("stations",
                                      sizeof(ClientEntry) * MAX_CLIENTS);

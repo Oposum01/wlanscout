@@ -295,6 +295,8 @@ void handleOtaDone()
     outStr("}");
     outEnd();
 
+    keepAsked = keepAskedOf();
+
     otaRestartAt = millis() + 1500;
     otaPrevChecked = false;
 }
@@ -317,6 +319,9 @@ void handleOtaRollback()
                otaPreviousVersion());
 
     reqSend(200, "application/json", "{\"ok\":1}");
+
+    // The previous firmware would not take this one's tables anyway
+    keepAsked = 0;
 
     otaRestartAt = millis() + 1500;
 }
@@ -386,7 +391,7 @@ void otaLoop()
                 logEventFrom("system", "firmware v%s confirmed, "
                              "first request answered", FW_VERSION);
         }
-        else if (millis() > OTA_CONFIRM_MS)
+        else if (bootMillis() > OTA_CONFIRM_MS)
         {
             Serial.println("OTA: neither an IP address nor a request, "
                            "rolling back");
@@ -399,6 +404,9 @@ void otaLoop()
     {
         catalogSave();
         bleHitsSave();
+
+        if (keepAsked)
+            keepSave(keepAsked == 2);
 
         ESP.restart();
     }

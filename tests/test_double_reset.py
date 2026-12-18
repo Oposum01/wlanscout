@@ -30,6 +30,7 @@ static int writes;
 
 esp_reset_reason_t esp_reset_reason() { return reason; }
 uint32_t millis() { return now; }
+uint32_t bootMillis() { return now; }
 
 struct Preferences
 {

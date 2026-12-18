@@ -70,7 +70,7 @@ void doubleResetCheck()
 
 void doubleResetClear()
 {
-    if (!doubleResetMark || millis() < DOUBLE_RESET_MS)
+    if (!doubleResetMark || bootMillis() < DOUBLE_RESET_MS)
         return;
 
     doubleResetMark = false;
@@ -88,6 +88,9 @@ void doubleResetClear()
 
 void sensorSetup()
 {
+    // Before anything takes a time: the clock of a kept run
+    keepClockSetup();
+
     doubleResetCheck();
 
     // Nothing reads the markers, keep the linker from dropping them
@@ -123,6 +126,8 @@ void sensorSetup()
 
     watchKeepLoad();
 
+    keepRestore();
+
 #if ENABLE_OTA
     otaInit();
 #endif
@@ -134,6 +139,8 @@ void sensorSetup()
 #endif
 
     setupWiFiScanner();
+
+    keepRestoreChannels();
 
 #if ENABLE_ETHERNET
     webServerSetup();
@@ -177,6 +184,8 @@ void sensorSetup()
 
     logEventFrom("system", "device started, firmware v%s, %s",
                  FW_VERSION, resetReasonText());
+
+    keepLogResult();
 
     coreDumpSetup();
 
@@ -422,6 +431,7 @@ void sensorLoop()
         cleanupNetworks();
         cleanupClients();
         cleanupBleDevices();
+        timelineTick();
         cleanupZbNodes();
     }
 

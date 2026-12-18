@@ -115,7 +115,7 @@ def test_firmware_update_over_usb(usb, tmp_path):
 
     puts = usb.js("window.__usbPuts")
 
-    assert puts == [{"line": "PUT /api/ota?len=4096", "size": 4096,
+    assert puts == [{"line": "PUT /api/ota?len=4096&keep=1", "size": 4096,
                      "first": 0xE9}]
     assert usb.js("usbLink !== null")
     assert usb.js("window.__notReloaded") is True
@@ -410,3 +410,18 @@ def test_serial_button_only_with_web_serial(usb, opened):
     has = usb.js("'serial' in navigator")
     assert (usb.js("getComputedStyle(serialBtn).display") != "none") == has
     assert opened.js("getComputedStyle(serialBtn).display") == "none"
+
+
+def test_usb_button_red_until_connected(usb):
+    red = "usbBtn.classList.contains('unlinked')"
+    assert usb.js(red) is True
+    assert usb.js("getComputedStyle(usbBtn).borderTopColor") == \
+        "rgb(208, 128, 128)"
+
+    connect(usb)
+    assert usb.js(red) is False
+    assert usb.js("usbBtn.classList.contains('active')") is True
+
+    # Lost again: red again
+    usb.js("window.__usbUnplug()")
+    assert usb.js(red) is True

@@ -285,7 +285,10 @@ static size_t txWrite(const uint8_t *p, size_t n)
     int fd = server.client().fd();
 
     if (fd < 0)
+    {
+        txClosed = true;
         return 0;
+    }
 
     size_t   sent = 0;
     uint32_t progress = millis();
@@ -497,6 +500,17 @@ void reqDone()
 #endif
 
     reqChunked = false;
+}
+
+// Why the last answer did not get out whole, "" when it did
+const char *reqFailedWhy()
+{
+#if ENABLE_ETHERNET
+    if (!outToUsb && txAborted)
+        return txClosed ? "the client closed the connection"
+                        : "the client stopped reading";
+#endif
+    return "";
 }
 
 // A whole answer at once

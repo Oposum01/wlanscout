@@ -170,6 +170,7 @@ void scannerLoop()
         switchChannel(currentChannelIndex);
 
     channelVisited[currentChannelIndex] = true;
+    timelineListened(currentChannelIndex);
 
     lastChannelSwitch = now;
 }
@@ -188,8 +189,54 @@ void cleanupNetworks()
             continue;
 
         if (now - networks[i].lastSeen > NETWORK_TIMEOUT_MS)
-            networks[i].valid = false;
+        {
+            // Absent: out of the table, its data kept, see WiFiNetwork
+            networks[i].valid           = false;
+            networks[i].kept            = true;
+            networks[i].absentUnscanned = !channelInSweep(networks[i].channel);
+        }
     }
+}
+
+/*
+ * Whether the sweep listens where a BSS on this channel is heard: the
+ * channel itself on 5 GHz; on 2.4 GHz, where a BSS is heard on its
+ * neighbours too, any selected channel within two
+ */
+bool channelInSweep(uint8_t channel)
+{
+    for (size_t i = 0; i < NUM_CHANNELS_24; i++)
+        if (channelSelected[i] && channel <= 14 &&
+            abs((int)channels24[i] - (int)channel) <= 2)
+            return true;
+
+    for (size_t i = 0; i < NUM_CHANNELS_5; i++)
+        if (channelSelected[NUM_CHANNELS_24 + i] && channels5[i] == channel)
+            return true;
+
+    return false;
+}
+
+// Heard again after it went absent: carries on, the gap noted
+void networkBack(WiFiNetwork &n, uint32_t now)
+{
+    if (now - n.lastSeen >= ABSENCE_MIN_MS && !n.absentUnscanned)
+    {
+        if (n.absCount == NET_ABSENCES)
+        {
+            memmove(n.absOff, n.absOff + 1, sizeof(n.absOff[0]) * (NET_ABSENCES - 1));
+            memmove(n.absOn, n.absOn + 1, sizeof(n.absOn[0]) * (NET_ABSENCES - 1));
+            n.absCount--;
+        }
+
+        n.absOff[n.absCount] = n.lastSeen;
+        n.absOn[n.absCount]  = now;
+        n.absCount++;
+        n.appearedAt = now;
+    }
+
+    n.kept            = false;
+    n.absentUnscanned = false;
 }
 
 // ============================================================

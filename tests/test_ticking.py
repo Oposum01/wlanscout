@@ -74,7 +74,7 @@ def test_device_time_from_older_firmware(opened):
 
 def network_age(app):
     return app.js("""(() => {
-        const i = columns.findIndex(c => c.key === 'age');
+        const i = shownColumns('networks', columns).findIndex(c => c.key === 'age');
         return document.querySelector('#networkTable tr').cells[i]
             .textContent; })()""")
 

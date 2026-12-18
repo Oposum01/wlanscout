@@ -75,7 +75,7 @@ void sendExportJSON()
     outJSON(FW_VERSION);
 
     outStr(",\"uptime\":");
-    outNum((long)(esp_timer_get_time() / 1000000LL));
+    outNum((long)(bootTimerUs() / 1000000LL));
 
     outStr(",\"time\":");
     outNum((long)nowEpoch);

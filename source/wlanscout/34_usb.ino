@@ -105,7 +105,7 @@ void usbParseQuery(const char *query)
 #define USB_PUT_PIECE       2048
 #define USB_PUT_ACK         0x06
 
-enum UsbPutKind { USB_PUT_IMPORT, USB_PUT_OTA };
+enum UsbPutKind { USB_PUT_IMPORT, USB_PUT_OTA, USB_PUT_RESTORE };
 
 // A firmware sent to a build without OTA is read to its end and refused
 #define OTA_NOT_BUILT "this build has one firmware slot, so no update " \
@@ -133,6 +133,10 @@ void usbPutFinish()
                 "{\"ok\":0,\"error\":\"" OTA_NOT_BUILT "\"}");
 #endif
     }
+    else if (usbPutKind == USB_PUT_RESTORE)
+    {
+        restoreFinish();
+    }
     else
     {
         importAnswer(!importError[0] && importEnd());
@@ -150,6 +154,8 @@ void usbPutWrite(const uint8_t *data, size_t length)
         otaWrite(data, length);
 #endif
     }
+    else if (usbPutKind == USB_PUT_RESTORE)
+        restoreWrite(data, length);
     else
         importWrite(data, length);
 }
@@ -162,6 +168,8 @@ void usbPutStalled()
         otaFail("USB stalled");
 #endif
     }
+    else if (usbPutKind == USB_PUT_RESTORE)
+        restoreFail("USB stalled");
     else
         importFail("USB stalled");
 }
@@ -197,6 +205,35 @@ void usbApiRequest(char *line)
 #endif
 
         usbPutLeft = length;
+        usbPutLast = millis();
+
+        if (usbPutLeft == 0)
+            usbPutFinish();
+
+        outToUsb = false;
+
+        return;
+    }
+
+    if (strncmp(line, "PUT /api/restore", 16) == 0 &&
+        (line[16] == '?' || line[16] == 0))
+    {
+        usbParseQuery(line[16] == '?' ? line + 17 : "");
+
+        lastRequestServed = millis();
+
+        usbPutKind  = USB_PUT_RESTORE;
+        usbPutPiece = 0;
+
+        uint32_t length = reqArg("len").toInt();
+
+        // Read and dropped when it cannot start, then the error
+        restoreBegin(length);
+
+        if (length == 0)
+            restoreFail("no file received");
+
+        usbPutLeft = length > KEEP_RESTORE_MAX ? 0 : length;
         usbPutLast = millis();
 
         if (usbPutLeft == 0)

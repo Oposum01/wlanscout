@@ -281,3 +281,22 @@ def test_every_table_with_a_head_has_handles(opened):
     assert opened.js("""[...document.querySelectorAll('table')]
         .filter(t => t.querySelector('thead tr th'))
         .every(t => t.querySelector('thead th .colResize'))""")
+
+
+def test_known_before_age_age_in_seconds(opened):
+    # Offered, not shown at first; picked, it stands before Age
+    assert "Known" not in heads(opened, "networkHead")
+    box = opened.page.locator(".colChooser[data-table=networks]")
+    box.locator(".colBtn").click()
+    box.locator("label", has_text="Known").locator("input").check()
+    h = heads(opened, "networkHead")
+    assert h.index("Known") + 1 == h.index("Age")
+
+    got = opened.js("""() => [45, 130, 4000, 90000].map(s =>
+        [timeSpanText(s, true), timeSpanText(s)])""")
+    assert got == [["45 s", "45 s"], ["2 min", "2 min 10 s"],
+                   ["1 h", "1 h 6 min"], ["1 d", "1 d 1 h"]]
+
+    n = {"bssid": "02:00:00:00:00:09", "age": 75, "seen": 3700}
+    assert opened.js("(n) => [cellText(n, 'seen'), cellText(n, 'age')]",
+                     n) == ["1 h", "75 s"]

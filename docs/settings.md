@@ -7,7 +7,7 @@ with a short status beside it:
 
 | Tab | What it holds |
 |-----|---------------|
-| Sensor | name, sensor id (the MAC of the W5500, or derived from the chip without one), scanner mode, uptime, boot, source and author; the firmware with *Upload and restart*, *Back to*, *Reboot* and *Check for new firmware*, the update button green while a newer release is out, or *Update in download mode* in a build without updates from the page (the Seeed Studio XIAO ESP32-C5's option with one firmware slot, see [Flashing from the phone](usb.md#flashing-from-the-phone)); the time with the timezone and daylight saving, the clock source, NTP and the corrections |
+| Sensor | name, sensor id (the MAC of the W5500, or derived from the chip without one), scanner mode, uptime, boot, source and author; the firmware in rows: *Releases* with *Check for new firmware* (green while a newer release is out), or *Update in download mode* in a build without updates from the page (the Seeed Studio XIAO ESP32-C5's option with one firmware slot, see [Flashing from the phone](usb.md#flashing-from-the-phone)); *Update* with *Upload and restart* and *Back to*; *Restart* with *Reboot*; *Data* with *keep data*, *with frames*, *Backup* and *Restore…*; the time with the timezone and daylight saving, the clock source, NTP and the corrections |
 | Network | Ethernet (address, mask, gateway, DNS, MAC, hostname, link) and DHCP (client, lease, failed attempts) |
 | Capture | sweep and frame counters, the capture settings, and the stores on the sensor (frame ring, beacons, association requests, association history) with their fill and *download all* / *clear*; the graphs recorded, kept or with their tab open, with *View*, *CSV* and *stop* |
 | Snapshots | the snapshots and the export |
@@ -23,6 +23,45 @@ active scan, IE catalog recording, the sensor name, what a snapshot
 keeps, the graphs kept without a viewer, and the capture mode when
 *Remember capture mode after a restart* is ticked. They are written
 only when one of them changes ([the keys](internals.md#settings-in-nvs)).
+
+### Keeping the data across a restart
+
+With **keep data across restarts and updates** ticked (the default, row *Data*) the sensor
+writes what it has collected to flash before it restarts for a reboot
+or a firmware update, and loads it back once it is up: the networks
+with the absent ones, stations, 6 GHz, the timeline, the graphs and
+watched BSSs, the beacon slots, BLE devices and 802.15.4 nodes, the
+channel selection and the clock. The sensor's clock goes on as if
+there had been no restart; the minutes the restart took show as *no
+data* in the timeline. **with frames** keeps the captured frames
+(pcap) as well, off by default.
+
+Saving takes about 6 s, with full frame logs up to about half a
+minute; the data is deflated, frames to about a fifth. The page shows
+*saving data, restarting* meanwhile. Nothing is kept:
+
+- for a table a new firmware lays out differently: that one starts
+  empty, the others are loaded, and the event log names it (*not kept,
+  laid out differently now: networks*). Tables that point into each
+  other go together: networks with their timeline, the 6 GHz entries,
+  the beacon versions with their frame log. A firmware that keeps the
+  file in another format starts empty altogether;
+- after a crash, a power cut or the RESET button, only a planned
+  restart saves;
+- for *Back to* the previous firmware.
+
+When the file system cannot hold the frames, the oldest are left out.
+Device uptime under Sensor still counts from this start.
+
+**Backup** downloads the same data as a file (`.wlsbak`, named after
+the sensor and the moment), with the frames when *with frames* is
+ticked; the sensor goes on meanwhile. **Restore…** puts such a file
+back: the sensor restarts into it and drops what it collected since.
+When both the backup and the sensor know the time, the time in between
+shows as *no data* and as the age of everything heard before. Only a
+backup of the same sensor is taken, and tables a later firmware lays
+out differently start empty, as after an update. Before an update you
+do not trust, a backup is the way back.
 
 The IE catalog ([Wi-Fi views](wifi-views.md#ie-catalog)), the
 [snapshots](#snapshots), the event log and the BLE hits ([BLE](ble.md))
@@ -126,7 +165,9 @@ the spectrum, BLE and 802.15.4 are left out: the spectrum history is the
 biggest part, and in Wi-Fi mode the BLE and 802.15.4 tables are empty
 anyway. A part left out is not in the file; viewed, its tables stay
 empty, and the bar names what the snapshot left out (the status line
-does not call that a lost connection). The capture buffers are not part
+does not call that a lost connection). The absent networks are not part of
+it either, only their number; in a snapshot the *Absent* button is
+greyed out. The capture buffers are not part
 of it; their several MB do not fit. The pcap links in a snapshot
 therefore ask the connected sensor for what its capture buffers hold
 now: frames of that moment may have been overwritten since, and for a
@@ -207,8 +248,9 @@ it. Decoding it: [Troubleshooting](tuning.md#troubleshooting).
 The **CPU** box under Settings → Diagnostics says how busy the sensor is, from
 `/api/system` (`cpu`, `temp`, `loop`), measured every 10 s:
 
-- the load, what the idle task did not get, and per task its share
-  and the stack it never used; *loopTask* runs the parser and the web
+- the load, what the idle task did not get, and per task its share,
+  the lowest and highest share of a window since the start (for IDLE
+  the lowest is the busiest moment) and the stack it never used; *loopTask* runs the parser and the web
   server, *wifi* and *tiT* (lwIP) the radio and the network;
 - the chip's own temperature, not the air around it;
 - the longest round of loop() and the longest request it answered,

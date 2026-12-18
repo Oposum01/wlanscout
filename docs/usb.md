@@ -29,8 +29,9 @@ carries on. A MagSafe case for the back of a phone is in
 ## Using it
 
 1. Plug the board's USB port into the phone.
-2. Open the app and press **USB**; choose *USB JTAG/serial debug unit*.
-3. The button turns into *USB ✓*, the status badge says *via USB*
+2. Open the app and press **USB**, red as long as nothing is
+   connected; choose *USB JTAG/serial debug unit*.
+3. The button turns into *USB ✓* in its usual colour, the status badge says *via USB*
    instead of the number of web clients, and the page fills as usual.
    Unplugging the board drops the link; press USB again after plugging
    it back in.

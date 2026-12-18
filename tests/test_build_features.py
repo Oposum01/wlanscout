@@ -169,7 +169,10 @@ def test_without_ota_no_upload(opened):
     del opened.api["system"]["ota"]
     settings(opened, "sensor")
 
-    assert opened.page.locator("#otaControls").is_hidden()
+    assert opened.page.locator("#otaUpdateRow").is_hidden()
+    # Reboot, keeping the data and the backup need no OTA
+    assert opened.page.locator("#rebootBtn").is_visible()
+    assert opened.page.locator("#backupBtn").is_visible()
     assert opened.page.locator("#otaInfo").inner_text().startswith(
         "not from the page in this build")
 
@@ -177,7 +180,7 @@ def test_without_ota_no_upload(opened):
 def test_with_ota_the_upload(opened):
     settings(opened, "sensor")
 
-    assert opened.page.locator("#otaControls").is_visible()
+    assert opened.page.locator("#otaUpdateRow").is_visible()
 
 
 def test_without_ethernet_usb_only(opened):
